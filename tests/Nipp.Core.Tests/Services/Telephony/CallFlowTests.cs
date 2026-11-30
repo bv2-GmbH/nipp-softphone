@@ -164,6 +164,21 @@ public class CallFlowTests
     /// Widerspruch — und im schlimmsten Fall ein offenes Mikrofon.
     /// </summary>
     [Fact]
+    public void Ein_Anklopfer_wird_nicht_automatisch_angenommen()
+    {
+        // ADR-084: annehmen haelt das laufende Gespraech — ohne Zutun des
+        // Benutzers darf das nicht geschehen.
+        var entscheidung = Entscheide(
+            Snapshot(CallStatus.Incoming, eingehendNeu: true),
+            activeCalls: 1,
+            autoAnswer: true,
+            max: 2);
+
+        Assert.Equal(CallAction.Anlegen, entscheidung.Action);
+        Assert.False(entscheidung.AutoAnswer);
+    }
+
+    [Fact]
     public void Der_abgelehnte_dritte_wird_nicht_automatisch_angenommen()
     {
         var entscheidung = Entscheide(

@@ -114,7 +114,14 @@ public static class CallFlow
 
             // <b>Die automatische Annahme wird vorgemerkt, nicht ausgeführt</b>
             // — aus demselben Grund wie das Ablehnen.
-            return new CallDecision(CallAction.Anlegen, Previous: null, AutoAnswer: autoAnswer);
+            //
+            // <b>Und nur, wenn sonst kein Anruf läuft</b> (ADR-084,
+            // 30.11.2026). Annehmen hält jedes andere Gespräch (§8.6) — eine
+            // automatische Annahme neben einem laufenden Gespräch hielte also
+            // den ersten Anrufer, ohne dass jemand etwas gedrückt hat. Der
+            // zweite Anruf darf den ersten nicht beeinträchtigen.
+            return new CallDecision(
+                CallAction.Anlegen, Previous: null, AutoAnswer: autoAnswer && activeCalls == 0);
         }
 
         // <b>Ein Zwischenzustand ohne eigene Aussage lässt den bisherigen

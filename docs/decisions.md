@@ -8,6 +8,43 @@ Format: neueste zuoberst. Status ist `angenommen`, `offen`, `abgelöst durch ADR
 
 ---
 
+## ADR-084 — Ein anklopfender Anruf beeinträchtigt das laufende Gespräch nicht
+
+**Datum:** 30.11.2026 · **Status:** angenommen · **Entscheid:** Dominic, 30.11.2026 («ich möchte immer am ersten Call bleiben, der zweite soll meinen ersten Call nicht beeinträchtigen») · **Weicht ab von:** §8.6 in der Lesart «Klingeln schlägt Gespräch» (ADR-028, `HeadsetPolicy`) · **Bezug:** ADR-081, T346, T347, T349
+
+**Kontext.** Am 30.11.2026 klopfte während eines Kundengesprächs ein zweiter
+Anruf an. Im Protokoll: 10:21:55 klingelt der zweite, das Headset bekommt
+«imGespraech=false, klingelt=true» gemeldet — mitten im Gespräch. 10:22:04 geht
+das Gespräch auf Halten, 10:22:08 zurück, der Anrufer legt auf. Die Ursache des
+Haltens war die Oberfläche (für den Anklopfer gab es keinen Annehmen-Knopf, behoben
+mit der Leiste «Zweiter Anruf»). Dabei fiel auf, dass zwei Regeln den zweiten
+Anruf **ohne ausdrückliche Wahl** über den ersten stellten:
+
+- `HeadsetPolicy`: «Klingeln schlägt Gespräch». Das Gerät stand auf «klingelt,
+  nicht im Gespräch», und die Gabeltaste hätte den Anklopfer angenommen und
+  dafür den ersten Anrufer gehalten. Dieselbe Funktion deutet das globale
+  Kürzel.
+- `CallFlow`: die automatische Annahme (§9.6) galt auch neben einem laufenden
+  Gespräch — und Annehmen hält jedes andere Gespräch.
+
+**Entscheidung.** Läuft ein Gespräch (verbunden oder gerade selbst gewählt),
+bleibt der zweite Anruf **Anzeige**: Leiste in der Gesprächsansicht, Toast,
+Anklopfton. Was den ersten Anrufer hält, ist nur noch ein ausdrücklicher Druck
+auf «Annehmen und halten», auf «Annehmen und halten» im Toast oder auf
+«Makeln».
+
+1. **Headset und globales Kürzel:** ein laufendes Gespräch schlägt das Klingeln.
+   Das Gerät bleibt «im Gespräch», die Taste legt das laufende Gespräch auf,
+   wie ohne Anklopfer. Neben einem nur **gehaltenen** Gespräch klingelt es am
+   Gerät und die Taste nimmt an — dort gibt es nichts mehr zu beeinträchtigen.
+2. **Automatische Annahme** nur, wenn sonst kein Anruf läuft.
+
+**Konsequenz.** Wer den Anklopfer mit der Headset-Taste annehmen will, kann das
+nicht mehr; er nimmt in nipp an. Das ist gewollt. Am Gerät nicht geprüft:
+T349.
+
+---
+
 ## ADR-083 — Das Update-Token entfällt: nipp sendet nie mehr eines, und ein altes wird weggeräumt
 
 **Datum:** 26.11.2026 · **Status:** angenommen · **Entscheid:** Dominic, 26.11.2026 · **Löst ab:** den Abschnitt «Das Token, solange das Repo privat ist» aus ADR-039 · **Bezug:** `docs/plans/OEFFENTLICH-PLAN.md` (OE6), ADR-012, T133, T345

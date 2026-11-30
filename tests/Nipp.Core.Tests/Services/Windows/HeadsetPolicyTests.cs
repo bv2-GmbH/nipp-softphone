@@ -76,14 +76,27 @@ public class HeadsetPolicyTests
     }
 
     /// <summary>
-    /// Beide Lampen zugleich wären für das Gerät ein Widerspruch: es müsste
-    /// entscheiden, ob die Taste annimmt oder auflegt. Klingeln gewinnt.
+    /// <b>ADR-084:</b> ein Anklopfer beeinträchtigt das laufende Gespräch am
+    /// Gerät nicht. Bis zum 30.11.2026 gewann das Klingeln, und das Headset
+    /// stand mitten im Gespräch auf «klingelt, nicht im Gespräch».
     /// </summary>
     [Fact]
-    public void Klingeln_schlaegt_ein_gleichzeitig_laufendes_Gespraech()
+    public void Ein_laufendes_Gespraech_schlaegt_einen_Anklopfer()
     {
         var state = HeadsetPolicy.StateFor(
-            [Anruf(CallStatus.Connected), Anruf(CallStatus.Incoming)]);
+            [Anruf(CallStatus.Connected, muted: true), Anruf(CallStatus.Incoming)]);
+
+        Assert.True(state.ImGespraech);
+        Assert.False(state.Klingelt);
+        Assert.True(state.Stumm);
+    }
+
+    /// <summary>Neben einem nur gehaltenen Gespräch klingelt es weiterhin.</summary>
+    [Fact]
+    public void Neben_einem_gehaltenen_Gespraech_klingelt_es()
+    {
+        var state = HeadsetPolicy.StateFor(
+            [Anruf(CallStatus.OnHold), Anruf(CallStatus.Incoming)]);
 
         Assert.True(state.Klingelt);
         Assert.False(state.ImGespraech);
@@ -193,17 +206,30 @@ public class HeadsetPolicyTests
     }
 
     /// <summary>
-    /// <b>Klingeln schlägt Gespräch</b> — wie bei den Lampen. Sonst hätte die
-    /// Taste beim Klingeln zwei Bedeutungen, und das laufende Gespräch geht
-    /// ohnehin auf Halten (§8.6).
+    /// <b>ADR-084:</b> klopft ein zweiter Anruf an, bleibt die Taste beim
+    /// laufenden Gespräch. Bis zum 30.11.2026 nahm sie den Anklopfer an und
+    /// hielt dafür den ersten Anrufer.
     /// </summary>
     [Fact]
-    public void Klingelt_es_neben_einem_Gespraech_nimmt_die_Taste_an()
+    public void Klopft_es_neben_einem_Gespraech_an_bleibt_die_Taste_beim_Gespraech()
     {
         var verbunden = Anruf(CallStatus.Connected, nummer: "152");
         var klingelt = Anruf(CallStatus.Incoming, nummer: "153");
 
         var (action, call) = HeadsetPolicy.Interpret([verbunden, klingelt]);
+
+        Assert.Equal(HeadsetAction.Auflegen, action);
+        Assert.Equal(verbunden.Handle, call?.Handle);
+    }
+
+    /// <summary>Neben einem gehaltenen Gespräch nimmt die Taste weiterhin an.</summary>
+    [Fact]
+    public void Klingelt_es_neben_einem_gehaltenen_Gespraech_nimmt_die_Taste_an()
+    {
+        var gehalten = Anruf(CallStatus.OnHold, nummer: "152");
+        var klingelt = Anruf(CallStatus.Incoming, nummer: "153");
+
+        var (action, call) = HeadsetPolicy.Interpret([gehalten, klingelt]);
 
         Assert.Equal(HeadsetAction.Annehmen, action);
         Assert.Equal(klingelt.Handle, call?.Handle);

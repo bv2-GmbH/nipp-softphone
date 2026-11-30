@@ -69,6 +69,12 @@ halten» und «Abweisen» (T346), «Makeln» nimmt einen klingelnden Anruf an
 (T347), Halten/Fortsetzen hinterlässt zwei Zeilen und die achte Störungsart
 `FlusspufferVerwurf` mit Spalte `FlussVerw` (T348).
 
+**Nachgeschoben am selben Abend, auf Dominics Wunsch** («ich möchte immer am
+ersten Call bleiben»): **ADR-084** — Headset-Taste, globales Kürzel und
+automatische Annahme halten den ersten Anrufer nicht mehr; das Headset bleibt
+bei einem Anklopfer im Gespräch (T349). Die Echounterdrückung hat Dominic
+selbst wieder ausgeschaltet.
+
 ---
 
 

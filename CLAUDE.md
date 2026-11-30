@@ -211,6 +211,10 @@ lesbar bleiben.
   Funktion. Ob eine Gerätemeldung überhaupt ein Druck war, entscheidet
   `HookWatch`; **`HidTelephonyDevice` schreibt seinen Gabelspiegel nur aus
   Gerätereports** (Nachtrag zu ADR-028).
+  **Ein anklopfender Anruf beeinträchtigt das laufende Gespräch nicht**
+  (ADR-084, 30.11.2026): weder die Headset-Taste noch das globale Kürzel
+  noch die automatische Annahme halten den ersten Anrufer. Das tut nur ein
+  ausdrücklicher Druck auf «Annehmen und halten» oder «Makeln».
 - **nipp teilt das HID-Call-Control-Interface mit anderen Programmen. Jeder
   Ausgangsreport ist ein Eingriff in deren Gespräch** — Teams liest die
   Antwort des Geräts als Tastendruck und legt auf. Ob einer hinausgeht,

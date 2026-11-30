@@ -40,13 +40,31 @@ public static class HeadsetPolicy
     /// wird. Sonst wäre die Taste während des Klingelns beim Gegenüber ohne
     /// Wirkung — und genau dann bricht man einen Anruf am häufigsten ab.</para>
     ///
-    /// <para><b>Klingeln schlägt Gespräch.</b> Klingelt etwas, blinkt die
-    /// Ring-Lampe, auch wenn daneben ein zweites Gespräch läuft (§8.2). Beide
-    /// Lampen zugleich wären für das Gerät ein Widerspruch: es müsste
-    /// entscheiden, ob die Taste annimmt oder auflegt.</para>
+    /// <para><b>Ein laufendes Gespräch schlägt Klingeln</b> (ADR-084,
+    /// 30.11.2026). Bis dahin galt das Umgekehrte: klopfte ein zweiter Anruf
+    /// an, meldete nipp dem Gerät «klingelt, nicht im Gespräch» — gemessen am
+    /// 30.11.2026 um 10:21:55 mitten in einem Kundengespräch, und die Taste
+    /// hätte den Anklopfer angenommen und das Gespräch gehalten. Der Wunsch des
+    /// Benutzers ist ausdrücklich: <b>der zweite Anruf beeinträchtigt den
+    /// ersten nicht.</b> Er wird in nipp angezeigt (Leiste, Anklopfton), am
+    /// Gerät bleibt das Gespräch. Beide Lampen zugleich gibt es weiterhin
+    /// nicht. Nur neben einem <b>gehaltenen</b> Gespräch klingelt es am Gerät
+    /// wie bisher — dort gibt es nichts mehr zu beeinträchtigen.</para>
     /// </summary>
     public static HeadsetState StateFor(IReadOnlyList<CallInfo> calls)
     {
+        if (LaeuftEinGespraech(calls))
+        {
+            var stummImGespraech = false;
+
+            foreach (var call in calls)
+            {
+                stummImGespraech |= call.Status == CallStatus.Connected && call.IsMuted;
+            }
+
+            return new HeadsetState(ImGespraech: true, Klingelt: false, Stumm: stummImGespraech);
+        }
+
         var imGespraech = false;
         var klingelt = false;
         var stumm = false;
@@ -91,9 +109,9 @@ public static class HeadsetPolicy
     /// Report-Deskriptor, nicht bei uns — nipp läuft an dreien.</para>
     ///
     /// <para>Was die Taste bedeutet, ist deshalb dieselbe Frage wie beim
-    /// globalen Hotkey, und wird an derselben Stelle beantwortet: <b>klingelt
-    /// etwas, wird angenommen; sonst wird das Gespräch im Vordergrund
-    /// aufgelegt.</b> Diese Regel braucht keinen Gerätezustand und kann deshalb
+    /// globalen Hotkey, und wird an derselben Stelle beantwortet: <b>läuft ein
+    /// Gespräch, wird es aufgelegt; sonst wird ein klingelnder Anruf
+    /// angenommen</b> (seit ADR-084; vorher gewann das Klingeln). Diese Regel braucht keinen Gerätezustand und kann deshalb
     /// nicht mit ihm auseinanderlaufen. Ob die Meldung ein Tastendruck war und
     /// nicht ein Loslassen oder ein Echo, entscheidet
     /// <see cref="HookWatch"/>.</para>
@@ -104,11 +122,13 @@ public static class HeadsetPolicy
     /// </returns>
     public static (HeadsetAction Action, CallInfo? Call) Interpret(IReadOnlyList<CallInfo> calls)
     {
-        // <b>Klingeln schlägt Gespräch</b> — wie bei den Lampen. Klingelt
-        // etwas, nimmt die Taste an, auch wenn daneben ein Gespräch läuft:
-        // das geht dann auf Halten (§8.6). Andernfalls hätte die Taste beim
-        // Klingeln zwei Bedeutungen, und das Gerät müsste raten.
-        if (Ersten(calls, CallStatus.Incoming) is { } klingelt)
+        // <b>Ein laufendes Gespräch schlägt Klingeln</b> — wie bei den Lampen
+        // (ADR-084). Bis zum 30.11.2026 nahm die Taste einen Anklopfer an und
+        // hielt dafür das laufende Gespräch; jetzt bleibt sie beim laufenden.
+        // Wer den zweiten Anruf will, nimmt ihn in nipp an («Annehmen und
+        // halten» oder im Toast). Neben einem nur gehaltenen Gespräch nimmt
+        // die Taste weiterhin an.
+        if (!LaeuftEinGespraech(calls) && Ersten(calls, CallStatus.Incoming) is { } klingelt)
         {
             return (HeadsetAction.Annehmen, klingelt);
         }
@@ -128,6 +148,23 @@ public static class HeadsetPolicy
         return laufend is null
             ? (HeadsetAction.Nichts, null)
             : (HeadsetAction.Auflegen, laufend);
+    }
+
+    /// <summary>
+    /// Ob ein Gespräch läuft, das ein zweiter Anruf beeinträchtigen könnte:
+    /// verbunden oder gerade selbst gewählt. Ein gehaltenes zählt nicht.
+    /// </summary>
+    private static bool LaeuftEinGespraech(IReadOnlyList<CallInfo> calls)
+    {
+        foreach (var call in calls)
+        {
+            if (call.Status is CallStatus.Connected or CallStatus.Dialing or CallStatus.Ringing)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static CallInfo? Ersten(IReadOnlyList<CallInfo> calls, CallStatus status)
