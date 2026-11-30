@@ -150,8 +150,14 @@ lesbar bleiben.
   (L4); gezählt werden sie, damit die nächste Messung sie sieht. **Ändert eine SDK-Fassung ihre
   Texte, hört die Zählung still auf zu zählen, und ein Bericht ohne Störungen
   sieht aus wie ein gutes Gespräch** — dieselbe Klasse Fehler wie der Schutz an
-  der toten Methode weiter unten. `SdkStoerungTests` hält **neun** Zeilen im
+  der toten Methode weiter unten. `SdkStoerungTests` hält **zwölf** Zeilen im
   Wortlaut fest; nach einem SDK-Wechsel dort zuerst nachsehen.
+  **Und es ist schon passiert, ohne SDK-Wechsel** (30.11.2026): alle sechs
+  Gespräche des Tages meldeten «Verwuerfe 0», im Protokoll standen elf
+  `Flow controlled bufferizer owned by [MSSpeexEC] … need to drop N ms` —
+  der Puffer **im Echo-Canceller**, den keine Prüfung kannte. Seither die
+  **achte** Art, `FlusspufferVerwurf`, mit eigener Spalte `FlussVerw`.
+  Ob er hörbar ist, ist offen.
   **Dass die Zählung stimmt, ist am 02.11.2026 geprüft** (T338): die Zahlen
   im Bericht wurden gegen die Protokollzeilen desselben Zeitraums gezählt —
   25 gegen 25, 2 gegen 2, und null, wo der Bericht null sagt.
@@ -824,7 +830,7 @@ wandern Version, Adresse und Prüfsumme in `ci.yml`, `release.yml` und
 **Und beim selben Wechsel laufen zu lassen: `SdkStoerungTests`.** Die
 Störungszählung aus ADR-077 liest SDK-Protokolltexte im Wortlaut — ändert eine
 Fassung sie, zählt sie still weiter null, und jeder Gesprächsbericht sieht
-danach gut aus. Die sieben Zeilen stehen dort als Testdaten; sie sind beim
+danach gut aus. Die Zeilen stehen dort als Testdaten; sie sind beim
 SDK-Wechsel gegen eine frische Protokolldatei zu halten.
 
 SHA256 und Layout in docs/sdk-setup.md. Der Wrapper landet dann unter

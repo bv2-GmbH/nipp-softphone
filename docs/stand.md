@@ -39,6 +39,39 @@ aufgesetzt, mit Teams, ohne SIP-Konto) — siehe «Umgebungsvorbehalt» in
 ---
 
 
+**30.11.2026 — ein Anklopfer unterbrach ein Gespräch, und danach klang es schlechter.**
+
+Gemeldet von Dominic: im Gespräch kam ein zweiter Anruf, das Gespräch wurde
+unterbrochen, danach war die Sprachqualität schlechter. **Aus dem Protokoll
+(Debug-Stufe, 0.9.18):** Gespräch `d866bc25` lief 10:02–11:03. Um 10:21:55
+klingelte `115fc6fa`, um 10:21:59 ein Klick auf den Toast-Körper («open» —
+holt nur das Fenster). Um 10:22:04 ging das laufende Gespräch auf Halten, um
+10:22:08 zurück, und 30 ms danach kam das CANCEL des Anrufers. **Keine** von
+nipps Halte-Zeilen steht da (`CallPausedForSecond`, `LastCallResumed`,
+`CallAccepted`) — übrig bleibt durch Ausschluss «Halten» bzw. Strg+H, der
+einzige Weg, der nicht protokollierte. **Die Ursache dahinter ist eine Lücke
+in der Oberfläche:** «Annehmen» hängt am gewählten Gespräch, und bei einem
+Anklopfer bleibt das gewollt das laufende. Für den wartenden Anruf gab es
+keinen sichtbaren Knopf. Dazu nahm «Makeln» einen klingelnden Anruf nicht an.
+
+**Die Sprachqualität:** das Netz war sauber (Verlust in einer einzigen Minute,
+Jitter 10–13 ms, Umlauf unter 30 ms). Lokal dagegen: nach dem Wiederaufnehmen
+wurde der Audioweg neu aufgebaut, und der Echo-Canceller verwarf in zwei
+Minuten **8**-mal aus seinem Puffer (vorher 1-mal in zwanzig), dazu 9-mal
+`Not enough ref samples`. Das ist das Muster aus ADR-078 — und die
+Echounterdrückung ist in `settings.json` **an** (seit spätestens 04.11.,
+Ursache weiter unbelegt). Die Rauschunterdrückung ist ebenfalls an und war
+unauffällig (`MSNoiseSuppressor` max 6,6 ms). Der Bericht meldete trotzdem
+«Verwuerfe 0», weil die Zählung diese Zeile nicht kannte.
+
+**Gebaut (nicht ausgeliefert):** die Leiste «Zweiter Anruf» mit «Annehmen und
+halten» und «Abweisen» (T346), «Makeln» nimmt einen klingelnden Anruf an
+(T347), Halten/Fortsetzen hinterlässt zwei Zeilen und die achte Störungsart
+`FlusspufferVerwurf` mit Spalte `FlussVerw` (T348).
+
+---
+
+
 **26.11.2026 — das Update-Token entfällt (ADR-083): nipp sendet nie mehr eines, und ein altes wird weggeräumt.**
 
 Dominic hat heute bestätigt, dass kein Arbeitsplatz mehr vor 0.9.6 steht — damit

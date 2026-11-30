@@ -88,6 +88,15 @@ $zeilen = foreach ($d in $dateien) {
         $maxPufferVoll = 0
         if ($rest -match 'Ausgabepuffer voll \d+ \(max (\d+) Abtastwerte\)') { $maxPufferVoll = [int]$Matches[1] }
 
+        # Seit dem 30.11.2026 (Flusspuffer des Echo-Cancellers). $null aus
+        # demselben Grund wie oben: aeltere Zeilen tragen das Feld nicht.
+        # "Flusspuffer verworfen" kollidiert mit keinem anderen Feld —
+        # "Verwuerfe" steht gross und ohne "verworfen".
+        $flussVerw = $null
+        if ($rest -match 'Flusspuffer verworfen (\d+)') { $flussVerw = [int]$Matches[1] }
+        $maxFlussVerw = 0
+        if ($rest -match 'Flusspuffer verworfen \d+ \(max (\d+) ms\)') { $maxFlussVerw = [int]$Matches[1] }
+
         # "Ticker spaet" ist kein Praefix von "Ticker Aufwachen spaet" (das
         # Wort "Aufwachen" steht dazwischen) — die beiden Muster koennen sich
         # also nicht gegenseitig treffen.
@@ -132,8 +141,10 @@ $zeilen = foreach ($d in $dateien) {
             MaxVerwurf  = $maxVerwurf
             PufferVoll      = $pufferVoll
             MaxPufferVoll   = $maxPufferVoll
+            FlussVerw       = $flussVerw
+            MaxFlussVerw    = $maxFlussVerw
             Spaet       = $spaet
-            MaxSpaet    = $maxSpaet
+            MaxSpaet   = $maxSpaet
             TickerAufwachen    = $tickerAufwachen
             MaxTickerAufwachen = $maxTickerAufwachen
             Pufferfehl  = $pufferfehler
@@ -156,7 +167,9 @@ Das heisst eines von dreien, und sie sind zu unterscheiden:
 }
 
 if ($NurAuffaellige) {
-    $zeilen = $zeilen | Where-Object { $_.Verwuerfe -gt 0 -or $_.Spaet -gt 0 -or $_.Pufferfehl -gt 0 }
+    # FlussVerw ist bei alten Zeilen $null; "$null -gt 0" ist $false, das
+    # alte Gespraech gilt also nicht als auffaellig, nur weil es nichts weiss.
+    $zeilen = $zeilen | Where-Object { $_.Verwuerfe -gt 0 -or $_.FlussVerw -gt 0 -or $_.Spaet -gt 0 -or $_.Pufferfehl -gt 0 }
 }
 
 if ($AlsObjekte) {
@@ -175,6 +188,7 @@ $zeilen | Format-Table -AutoSize -Property Zeit, Id, Dauer,
     @{ Name = 'Hoerbar'; Expression = { if ($null -eq $_.Hoerbar) { '?' } else { $_.Hoerbar } } },
     @{ Name = 'MaxMs'; Expression = { $_.MaxVerwurf } },
     @{ Name = 'PufVoll'; Expression = { if ($null -eq $_.PufferVoll) { '?' } else { $_.PufferVoll } } },
+    @{ Name = 'FlussVerw'; Expression = { if ($null -eq $_.FlussVerw) { '?' } else { $_.FlussVerw } } },
     @{ Name = 'Spaet'; Expression = { $_.Spaet } },
     @{ Name = 'TickAufw'; Expression = { if ($null -eq $_.TickerAufwachen) { '?' } else { $_.TickerAufwachen } } },
     @{ Name = 'PufFhl'; Expression = { $_.Pufferfehl } }

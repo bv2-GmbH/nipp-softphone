@@ -1220,6 +1220,11 @@ public sealed class SipService : ISipService, ISipEventPump, IDisposable
                 tracked.SdkCall.Resume);
         }
 
+        // Erst nach dem Aufruf: scheitert er, steht die Warnung aus Sdk(…) da
+        // und nicht eine Zeile, die ein Halten behauptet, das nie stattfand.
+        TelephonyLog.CallHoldRequested(
+            _logger, callHandle.ToString(), onHold ? "gehalten" : "fortgesetzt");
+
         return Task.CompletedTask;
     }
 

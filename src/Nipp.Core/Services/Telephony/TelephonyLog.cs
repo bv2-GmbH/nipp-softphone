@@ -495,4 +495,21 @@ internal static partial class TelephonyLog
         Message = "Konto {Identity} war nur noch im SDK eingetragen und steht in den "
             + "Einstellungen nicht mehr — beim Start entfernt, samt Zugangsdaten")]
     public static partial void GhostAccountRemoved(ILogger logger, string identity);
+
+    /// <summary>
+    /// Ein Gespräch ist auf Wunsch gehalten oder fortgesetzt worden — über
+    /// <c>SetHoldAsync</c>, also über «Halten», Strg+H oder «Makeln».
+    ///
+    /// <para><b>Warum es diese Zeile gibt.</b> Am 30.11.2026 ging ein laufendes
+    /// Gespräch um 10:22:04 auf Halten und um 10:22:08 zurück, während ein
+    /// zweiter Anruf klingelte; der Anrufer legte im selben Moment auf. Im
+    /// Protokoll stand nur der Zustandswechsel auf Debug — welcher Weg das
+    /// Halten ausgelöst hatte, liess sich nicht mehr sagen, weil die beiden
+    /// anderen Wege (<see cref="CallPausedForSecond"/>,
+    /// <see cref="LastCallResumed"/>) protokollieren und dieser nicht.
+    /// Dass es dieser war, ist deshalb nur durch Ausschluss belegt.</para>
+    /// </summary>
+    [LoggerMessage(EventId = 2118, Level = LogLevel.Information,
+        Message = "Gespraech {Handle} {Vorgang} (auf Wunsch)")]
+    public static partial void CallHoldRequested(ILogger logger, string handle, string vorgang);
 }

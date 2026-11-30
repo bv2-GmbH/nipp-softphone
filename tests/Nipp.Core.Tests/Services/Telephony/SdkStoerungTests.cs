@@ -130,6 +130,46 @@ public class SdkStoerungTests
     }
 
     /// <summary>
+    /// Der Flusskontroll-Puffer des Echo-Cancellers (30.11.2026, 11
+    /// Vorkommen an einem Tag, von keiner Prüfung erkannt). Der Wert ist die
+    /// Zahl nach «need to drop» — nicht die 40 (Maximum), die 69 (Füllstand)
+    /// und nicht die 5000 (Zeitfenster).
+    /// </summary>
+    [Theory]
+    [InlineData("[mediastreamer] Flow controlled bufferizer owned by [MSSpeexEC] of max 40 ms was filled with at least 46 ms in the last 5000 ms, need to drop 6 ms", 6)]
+    [InlineData("[mediastreamer] Flow controlled bufferizer owned by [MSSpeexEC] of max 40 ms was filled with at least 69 ms in the last 5000 ms, need to drop 29 ms", 29)]
+    [InlineData("[mediastreamer] Flow controlled bufferizer owned by [MSSpeexEC] of max 40 ms was filled with at least 41 ms in the last 5000 ms, need to drop 1 ms", 1)]
+    public void Flusspuffer_Verwurf_mit_Millisekunden(string zeile, int erwartet)
+    {
+        var s = SdkStoerung.Lies(zeile);
+
+        Assert.NotNull(s);
+        Assert.Equal(StoerungsArt.FlusspufferVerwurf, s!.Value.Art);
+        Assert.Equal(erwartet, s.Value.Wert);
+    }
+
+    /// <summary>
+    /// <b>Keine Verwechslung mit den Verwürfen.</b> Die neue Zeile enthält
+    /// «to drop», zählt aber weder als <see cref="StoerungsArt.Verwurf"/> noch
+    /// als <see cref="StoerungsArt.VerwurfHoerbar"/> — und die bestehende
+    /// «asking to drop»-Zeile bleibt ein Verwurf.
+    /// </summary>
+    [Fact]
+    public void Flusspuffer_Verwurf_und_Verwurf_werden_nicht_verwechselt()
+    {
+        var fluss = SdkStoerung.Lies(
+            "[mediastreamer] Flow controlled bufferizer owned by [MSSpeexEC] of max 40 ms was filled with at least 69 ms in the last 5000 ms, need to drop 29 ms");
+        var verwurf = SdkStoerung.Lies(
+            "mswasapi: output buffer was filled with at least 42 ms in the last 5000 ms, asking to drop.");
+
+        Assert.Equal(StoerungsArt.FlusspufferVerwurf, fluss!.Value.Art);
+        Assert.NotEqual(StoerungsArt.Verwurf, fluss.Value.Art);
+        Assert.NotEqual(StoerungsArt.VerwurfHoerbar, fluss.Value.Art);
+        Assert.Equal(StoerungsArt.Verwurf, verwurf!.Value.Art);
+        Assert.Equal(42, verwurf.Value.Wert);
+    }
+
+    /// <summary>
     /// Der höchste Wert, der am 08.10.2026 gemessen wurde — auf einem Ticker,
     /// der alle 10 ms läuft.
     /// </summary>

@@ -812,6 +812,22 @@ public sealed partial class ActiveCallPage : Page
 
         EmptyState.Visibility = visible ? Visibility.Collapsed : Visibility.Visible;
 
+        // Der wartende Anruf bekommt eine eigene Leiste. Sein Annehmen-Knopf
+        // haengt am gewaehlten Gespraech, und das bleibt bei einem Anklopfer
+        // das laufende — im Protokoll vom 30.11.2026 (10:21:55 zweiter Anruf,
+        // 10:22:04 Halten, 10:22:08 Fortsetzen, Anrufer legt auf) gab es fuer
+        // ihn keinen sichtbaren Knopf, und das Gespraech war unterbrochen.
+        if (ViewModel.WaitingRow is { } wartend)
+        {
+            WaitingCallBar.Message =
+                $"{wartend.Label} ruft an. Das laufende Gespräch wird beim Annehmen gehalten.";
+            WaitingCallBar.IsOpen = true;
+        }
+        else
+        {
+            WaitingCallBar.IsOpen = false;
+        }
+
         // §15: gescheitertes Weiterleiten oder eine Aufnahme, die nicht
         // startet, war vorher nur im ViewModel zu sehen.
         if (ViewModel.LastError is { Length: > 0 } error)

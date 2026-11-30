@@ -242,14 +242,44 @@
                 In der Schweiz ist das Mitschneiden ohne Kenntnis der
                 Gegenseite strafbar — die App darf nicht unbemerkt aufnehmen.
             -->
-            <InfoBar
-                x:Name="RecordingBar"
-                Grid.Row="0"
-                IsClosable="False"
-                IsOpen="False"
-                Message="Dieses Gespräch wird aufgezeichnet. Die Gegenseite muss davon wissen."
-                Severity="Warning"
-                Title="Aufnahme läuft" />
+            <StackPanel Grid.Row="0" Spacing="{StaticResource NippGapMedium}">
+                <InfoBar
+                    x:Name="RecordingBar"
+                    IsClosable="False"
+                    IsOpen="False"
+                    Message="Dieses Gespräch wird aufgezeichnet. Die Gegenseite muss davon wissen."
+                    Severity="Warning"
+                    Title="Aufnahme läuft" />
+
+                <!--
+                    Der wartende Anruf (Befund vom 30.11.2026): sein Annehmen-
+                    Knopf haengt sonst am gewaehlten Gespraech, und das bleibt
+                    das laufende. Die Meldung setzt Refresh.
+                -->
+                <InfoBar
+                    x:Name="WaitingCallBar"
+                    IsClosable="False"
+                    IsOpen="False"
+                    Severity="Informational"
+                    Title="Zweiter Anruf">
+                    <InfoBar.Content>
+                        <StackPanel
+                            Margin="0,0,0,8"
+                            Orientation="Horizontal"
+                            Spacing="{StaticResource NippGapMedium}">
+                            <Button
+                                AutomationProperties.Name="Zweiten Anruf annehmen und laufendes Gespräch halten"
+                                Command="{x:Bind ViewModel.AcceptWaitingCommand}"
+                                Content="Annehmen und halten"
+                                Style="{StaticResource AccentButtonStyle}" />
+                            <Button
+                                AutomationProperties.Name="Zweiten Anruf abweisen"
+                                Command="{x:Bind ViewModel.DeclineWaitingCommand}"
+                                Content="Abweisen" />
+                        </StackPanel>
+                    </InfoBar.Content>
+                </InfoBar>
+            </StackPanel>
 
             <!-- Gegenstelle, Dauer, Chips -->
             <Border

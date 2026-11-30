@@ -86,6 +86,35 @@ public enum StoerungsArt
     /// die zweite in die erste einzusortieren.</para>
     /// </summary>
     TickerAufwachenSpaet,
+
+    /// <summary>
+    /// Ein Flusskontroll-Puffer im Mediastreamer hat sein Maximum
+    /// überschritten und wirft Ton weg (<c>Flow controlled bufferizer owned
+    /// by [MSSpeexEC] of max 40 ms was filled with at least 69 ms in the last
+    /// 5000 ms, need to drop 29 ms</c>), als <c>[WRN]</c> gemeldet. Der
+    /// Besitzer in der Zeile war bisher immer <c>[MSSpeexEC]</c> — der Puffer
+    /// im Echo-Canceller —, deshalb ist die Art generisch benannt. Gemessen
+    /// im Protokoll vom 30.11.2026: 11 Vorkommen an einem Tag, davon 8 in den
+    /// zwei Minuten nach einem Halten/Fortsetzen gegen 1 in den zwanzig
+    /// Minuten davor.
+    ///
+    /// <para><b>Eine eigene Art und nicht Teil von <see cref="Verwurf"/>.</b>
+    /// Das ist ein anderer Puffer als der WASAPI-Ausgabepuffer, den
+    /// <see cref="Verwurf"/> zählt, und ein anderer Wortlaut. Wer beides
+    /// zusammenzählt, kann es nie wieder trennen — und am 30.11.2026
+    /// meldeten alle sechs Gespräche «Verwuerfe 0», obwohl diese Zeilen im
+    /// Protokoll standen.</para>
+    ///
+    /// <para><b>Die Deutung ist offen.</b> Ob diese Verwürfe hörbar sind,
+    /// ist <b>nicht gemessen</b>; der Benutzer meldete an jenem Tag eine
+    /// schlechtere Sprachqualität nach dem Halten, das ist ein zeitlicher
+    /// Zusammenhang und <b>vermutlich</b> keine Ursache. Gezählt wird, damit
+    /// die nächste Messung die Zahl sieht.</para>
+    ///
+    /// <para>Der Wert sind die <b>Millisekunden</b> nach <c>need to
+    /// drop</c> (z. B. <c>29</c>), nicht das Maximum des Puffers.</para>
+    /// </summary>
+    FlusspufferVerwurf,
 }
 
 /// <summary>Eine erkannte Störung: die Art und die Zahl, die dabei stand.</summary>
@@ -93,7 +122,8 @@ public enum StoerungsArt
 /// <param name="Wert">
 /// Millisekunden bei <see cref="StoerungsArt.Verwurf"/>,
 /// <see cref="StoerungsArt.TickerZuSpaet"/> und
-/// <see cref="StoerungsArt.TickerAufwachenSpaet"/>, Abtastwerte bei
+/// <see cref="StoerungsArt.TickerAufwachenSpaet"/> und
+/// <see cref="StoerungsArt.FlusspufferVerwurf"/>, Abtastwerte bei
 /// <see cref="StoerungsArt.AusgabepufferVoll"/>, Hertz bei
 /// <see cref="StoerungsArt.EchoAbgeschaltet"/>, sonst <c>0</c>.
 /// </param>
@@ -104,7 +134,7 @@ public readonly record struct Stoerung(StoerungsArt Art, int Wert);
 /// (W2.1, ADR-077).
 ///
 /// <para><b>Warum nipp seine eigenen Protokollzeilen liest.</b> Das sieht nach
-/// einem Umweg aus, ist aber der kurze Weg: diese sieben Ereignisse meldet das
+/// einem Umweg aus, ist aber der kurze Weg: diese acht Ereignisse meldet das
 /// SDK <b>ausschliesslich</b> über das Protokoll — es gibt keine Zählung, kein
 /// Ereignis und keinen Statistikwert dafür. Die Filterstatistik mit den
 /// Spitzenlasten erscheint erst beim Streamende und nur auf Debug-Stufe, und
@@ -119,7 +149,11 @@ public readonly record struct Stoerung(StoerungsArt Art, int Wert);
 /// SDK und <b>kein Tippfehler hier</b>. Zwei weitere kamen am 30.10.2026 aus
 /// den Protokollen vom 17. bis 30.10.2026 dazu (`LOGBEFUNDE-PLAN.md`, L4):
 /// <c>mswasapi: cannot write output buffer of 480 samples, not enough space
-/// [480=9600-9120]</c> und <c>MSTicker: late wakeup by 20 ms</c>.</para>
+/// [480=9600-9120]</c> und <c>MSTicker: late wakeup by 20 ms</c>. Die achte
+/// kam am 30.11.2026 aus dem Protokoll dieses Tages dazu: <c>Flow
+/// controlled bufferizer owned by [MSSpeexEC] of max 40 ms was filled with
+/// at least 69 ms in the last 5000 ms, need to drop 29 ms</c> — 11
+/// Vorkommen, die keine der bisherigen Prüfungen kannte.</para>
 ///
 /// <para><b>Was passiert, wenn das SDK seine Texte ändert:</b> die Zählung
 /// geht auf null, und der Gesprächsbericht meldet «keine Störungen». Das ist
@@ -154,6 +188,19 @@ public static class SdkStoerung
         if (zeile.Contains("too many samples to drop", StringComparison.Ordinal))
         {
             return new Stoerung(StoerungsArt.VerwurfHoerbar, 0);
+        }
+
+        // Der Flusskontroll-Puffer des Echo-Cancellers. Die Zeile enthält
+        // «to drop» (aus «need to drop»), aber weder «asking to drop» noch
+        // «too many samples to drop» — die beiden Prüfungen oben treffen sie
+        // also nicht, und diese hier trifft deren Zeilen nicht, weil
+        // «Flow controlled bufferizer» dort fehlt. Die Reihenfolge ist
+        // trotzdem so gewählt, dass die häufigeren Arten zuerst kommen.
+        if (zeile.Contains("Flow controlled bufferizer", StringComparison.Ordinal))
+        {
+            return new Stoerung(
+                StoerungsArt.FlusspufferVerwurf,
+                ZahlNach(zeile, "need to drop "));
         }
 
         // Das Gegenstück zu "asking to drop" aus der anderen Richtung: dort

@@ -247,6 +247,87 @@ public sealed class ActiveCallViewModelTests
         Assert.Equal("Kein zweites Gespräch.", model.LastError);
     }
 
+    private static ActiveCallViewModel MitAnklopfer(
+        out ISipService sip, out CallHandle laufend, out CallHandle wartend)
+    {
+        laufend = CallHandle.New();
+        wartend = CallHandle.New();
+        sip = Service(Call(laufend));
+        var model = Create(sip);
+
+        sip.CallStateChanged += Raise.Event<EventHandler<CallStateEventArgs>>(
+            sip,
+            new CallStateEventArgs(
+                Call(wartend, CallStatus.Incoming, direction: CallDirection.Incoming),
+                CallStatus.Incoming));
+
+        return model;
+    }
+
+    [Fact]
+    public void Ein_wartender_Anruf_ist_sichtbar_und_die_Auswahl_bleibt()
+    {
+        var model = MitAnklopfer(out _, out var laufend, out var wartend);
+
+        Assert.Equal(laufend, model.SelectedCall?.Handle);
+        Assert.True(model.HasWaitingCall);
+        Assert.Equal(wartend, model.WaitingRow?.Handle);
+    }
+
+    [Fact]
+    public void Ohne_zweiten_Anruf_wartet_keiner()
+    {
+        var model = Create(Service(Call(CallHandle.New())));
+
+        Assert.False(model.HasWaitingCall);
+        Assert.Null(model.WaitingRow);
+    }
+
+    [Fact]
+    public void Ein_einziger_eingehender_Anruf_ist_kein_wartender()
+    {
+        // Er ist selbst gewaehlt; dafuer gilt der normale Annehmen-Knopf.
+        var model = Create(Service(Call(CallHandle.New(), CallStatus.Incoming, direction: CallDirection.Incoming)));
+
+        Assert.False(model.HasWaitingCall);
+    }
+
+    [Fact]
+    public async Task Wartenden_annehmen_nimmt_ihn_an_und_waehlt_ihn()
+    {
+        var model = MitAnklopfer(out var sip, out var laufend, out var wartend);
+
+        await model.AcceptWaitingCommand.ExecuteAsync(null);
+
+        await sip.Received(1).AcceptAsync(wartend, Arg.Any<CancellationToken>());
+        await sip.DidNotReceive().SetHoldAsync(Arg.Any<CallHandle>(), Arg.Any<bool>(), Arg.Any<CancellationToken>());
+        Assert.Equal(wartend, model.SelectedCall?.Handle);
+        _ = laufend;
+    }
+
+    [Fact]
+    public async Task Wartenden_abweisen_legt_nur_ihn_auf()
+    {
+        var model = MitAnklopfer(out var sip, out var laufend, out var wartend);
+
+        await model.DeclineWaitingCommand.ExecuteAsync(null);
+
+        await sip.Received(1).HangUpAsync(wartend, Arg.Any<CancellationToken>());
+        await sip.DidNotReceive().HangUpAsync(laufend, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Makeln_mit_klingelndem_Anruf_nimmt_an_statt_nur_zu_halten()
+    {
+        var model = MitAnklopfer(out var sip, out _, out var wartend);
+
+        await model.SwapCommand.ExecuteAsync(null);
+
+        await sip.Received(1).AcceptAsync(wartend, Arg.Any<CancellationToken>());
+        await sip.DidNotReceive().SetHoldAsync(Arg.Any<CallHandle>(), Arg.Any<bool>(), Arg.Any<CancellationToken>());
+        Assert.Equal(wartend, model.SelectedCall?.Handle);
+    }
+
     [Fact]
     public void Ein_leeres_Auswaehlen_leert_die_Ansicht_nicht()
     {

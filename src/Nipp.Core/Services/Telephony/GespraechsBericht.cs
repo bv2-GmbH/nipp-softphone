@@ -135,6 +135,13 @@ public sealed class GespraechsBericht
         // nicht Millisekunden — deshalb "Abtastwerte" statt "ms" daneben.
         t.Add($"Ausgabepuffer voll {Anzahl(StoerungsArt.AusgabepufferVoll)} (max {Hoechstwert(StoerungsArt.AusgabepufferVoll)} Abtastwerte)");
 
+        // Eigene Angabe, nicht Teil von "Verwuerfe": ein anderer Puffer (der
+        // des Echo-Cancellers) und ein anderer Wortlaut im SDK. Am 30.11.2026
+        // meldeten sechs Gespraeche "Verwuerfe 0", obwohl 11 solche Zeilen im
+        // Protokoll standen. Ob sie hoerbar sind, ist ungemessen. Der Wert
+        // sind Millisekunden.
+        t.Add($"Flusspuffer verworfen {Anzahl(StoerungsArt.FlusspufferVerwurf)} (max {Hoechstwert(StoerungsArt.FlusspufferVerwurf)} ms)");
+
         t.Add($"Ticker spaet {Anzahl(StoerungsArt.TickerZuSpaet)} (max {Hoechstwert(StoerungsArt.TickerZuSpaet)} ms)");
 
         // Ebenfalls eigene Angabe, aus demselben Grund: andere Zeile im SDK,

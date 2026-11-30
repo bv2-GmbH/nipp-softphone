@@ -93,6 +93,29 @@ public class GespraechsBerichtTests
     }
 
     /// <summary>
+    /// Der Flusspuffer-Verwurf (30.11.2026) steht als eigene Angabe da, mit
+    /// Anzahl und Maximum in Millisekunden — und zählt nicht in die
+    /// «Verwuerfe» hinein. Bei null steht er trotzdem.
+    /// </summary>
+    [Fact]
+    public void Flusspuffer_verworfen_steht_getrennt_und_auch_bei_null()
+    {
+        var b = Bericht();
+        Assert.Contains(
+            "Flusspuffer verworfen 0 (max 0 ms)",
+            b.AlsZeile(Null.AddMinutes(1), stufeIstDebug: false),
+            StringComparison.Ordinal);
+
+        b.Erfasse(new Stoerung(StoerungsArt.FlusspufferVerwurf, 6));
+        b.Erfasse(new Stoerung(StoerungsArt.FlusspufferVerwurf, 29));
+
+        var zeile = b.AlsZeile(Null.AddMinutes(1), stufeIstDebug: false);
+
+        Assert.Contains("Flusspuffer verworfen 2 (max 29 ms)", zeile, StringComparison.Ordinal);
+        Assert.Contains("Verwuerfe 0 (max 0 ms)", zeile, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     /// <b>Mittlerer Wert und Maximum stehen beide da</b>, und zwar weil sie nie
     /// dasselbe beantworten (CLAUDE.md, 16.09.2026 — der Rauschfilter stand
     /// bei 0,7 ms im Mittel und 77 ms im Maximum, und nur die zweite Zahl war

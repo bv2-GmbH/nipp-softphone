@@ -367,10 +367,81 @@ public sealed partial class ActiveCallViewModel : ObservableObject, IDisposable
     {
         if (SelectedCall is { } call)
         {
+            var halten = call.Status != CallStatus.OnHold;
+
+            // Seit dem 30.11.2026 steht hier eine Zeile: ein Halten war der
+            // Unterbruch eines Gespraechs, und im Protokoll stand nicht, wer
+            // es ausgeloest hatte.
+            ActiveCallLog.HoldPressed(_logger, call.Handle.ToString(), halten);
+
             await GuardedAsync(
                 "Halten", call.Handle,
-                () => _sip.SetHoldAsync(call.Handle, call.Status != CallStatus.OnHold))
+                () => _sip.SetHoldAsync(call.Handle, halten))
                 .ConfigureAwait(true);
+        }
+    }
+
+    /// <summary>
+    /// Der wartende Anruf: die erste eingehende Zeile, die <b>nicht</b> das
+    /// gewaehlte Gespraech ist.
+    ///
+    /// <para><b>Warum es das gibt.</b> Ein eingehender Anruf reisst die Auswahl
+    /// bewusst nicht weg (siehe <see cref="OnCallStateChanged"/>), und der
+    /// Annehmen-Knopf haengt am gewaehlten Gespraech. Fuer den Anklopfer gab es
+    /// damit keinen sichtbaren Knopf. <b>Gemessen im Protokoll vom
+    /// 30.11.2026:</b> 10:21:55 zweiter Anruf, Klick auf den Toast (holt nur das
+    /// Fenster), 10:22:04 «Halten» auf dem laufenden Gespraech, 10:22:08
+    /// Fortsetzen, der Anrufer legt auf — das Gespraech war unterbrochen, der
+    /// zweite Anruf verloren.</para>
+    /// </summary>
+    public CallRow? WaitingRow =>
+        Calls.FirstOrDefault(c => c.Status == CallStatus.Incoming && c.Handle != _selectedHandle);
+
+    /// <summary>Ob neben dem gewaehlten Gespraech ein Anruf wartet.</summary>
+    public bool HasWaitingCall => WaitingRow is not null;
+
+    /// <summary>
+    /// Den wartenden Anruf annehmen; das laufende Gespraech wird dabei gehalten.
+    ///
+    /// <para><b>Das Halten macht der Dienst</b> (<c>SipService.PauseOthers</c>),
+    /// nicht diese Methode — dasselbe Gespraech hier noch einmal zu halten, waere
+    /// die zweite Wahrheit ueber denselben Vorgang.</para>
+    /// </summary>
+    [RelayCommand]
+    private async Task AcceptWaitingAsync()
+    {
+        if (WaitingRow is { } waiting)
+        {
+            await AcceptAndSelectAsync(waiting.Handle).ConfigureAwait(true);
+        }
+    }
+
+    /// <summary>
+    /// Den wartenden Anruf abweisen.
+    ///
+    /// <para>«Auflegen» in der Kopfleiste trifft das <b>gewaehlte</b> Gespraech:
+    /// wer den Anklopfer abweisen will und dort drueckt, legt den laufenden
+    /// Gespraechspartner auf.</para>
+    /// </summary>
+    [RelayCommand]
+    private async Task DeclineWaitingAsync()
+    {
+        if (WaitingRow is { } waiting)
+        {
+            var handle = waiting.Handle;
+            ActiveCallLog.DeclineWaitingPressed(_logger, handle.ToString());
+            await GuardedAsync("Abweisen", handle, () => _sip.HangUpAsync(handle)).ConfigureAwait(true);
+        }
+    }
+
+    private async Task AcceptAndSelectAsync(CallHandle handle)
+    {
+        ActiveCallLog.AcceptWaitingPressed(_logger, handle.ToString());
+
+        if (await GuardedTrueAsync("Annehmen und halten", handle, () => _sip.AcceptAsync(handle))
+            .ConfigureAwait(true))
+        {
+            SetSelected(handle);
         }
     }
 
@@ -388,6 +459,15 @@ public sealed partial class ActiveCallViewModel : ObservableObject, IDisposable
         }
 
         var other = Calls.First(c => c.Handle != current.Handle).Call;
+
+        // Ein klingelnder Anruf wird angenommen, nicht «geholt»: der Dienst
+        // haelt dabei das laufende Gespraech selbst. Die Halten-Folge unten
+        // liesse ihn klingeln (30.11.2026, siehe WaitingRow).
+        if (other.Status == CallStatus.Incoming)
+        {
+            await AcceptAndSelectAsync(other.Handle).ConfigureAwait(true);
+            return;
+        }
 
         // Erst das laufende halten, dann das andere holen. Umgekehrt hätte man
         // kurz zwei aktive Gespräche und damit zwei offene Mikrofone.
@@ -687,6 +767,9 @@ public sealed partial class ActiveCallViewModel : ObservableObject, IDisposable
         if (index >= 0)
         {
             Calls[index].Label = _party.Describe(Calls[index].Call);
+
+            // Die Leiste fuer den wartenden Anruf zeigt dessen Namen.
+            OnPropertyChanged(nameof(WaitingRow));
         }
     }
 
@@ -746,6 +829,8 @@ public sealed partial class ActiveCallViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(CanCallTarget));
         CallTargetCommand.NotifyCanExecuteChanged();
         OnPropertyChanged(nameof(StateCaption));
+        OnPropertyChanged(nameof(WaitingRow));
+        OnPropertyChanged(nameof(HasWaitingCall));
         OnPropertyChanged(nameof(CanTransferBlind));
         TransferBlindCommand.NotifyCanExecuteChanged();
     }
@@ -878,12 +963,27 @@ public sealed partial class ActiveCallViewModel : ObservableObject, IDisposable
 /// <summary>
 /// Was der Benutzer in der Gesprächsansicht gedrückt hat.
 ///
-/// <para>Nur die beiden Handlungen, die einen Anruf beginnen oder beenden.
-/// Stumm, Halten und Makeln ändern nichts, was hinterher mit „warum ist das
-/// Gespräch weg" zu verwechseln wäre.</para>
+/// <para>Annehmen und Auflegen, und seit dem 30.11.2026 auch Halten und die
+/// Handlungen am wartenden Anruf. Der Satz, Halten ändere nichts, was mit
+/// „warum ist das Gespräch weg" zu verwechseln wäre, war falsch: an diesem Tag
+/// war ein Halten (laufendes Gespräch 3,8 s auf Halten, 10:22:04 bis 10:22:08)
+/// der Unterbruch, und im Protokoll stand nicht, wer es ausgelöst hatte.
+/// <b>Stumm bleibt still</b> — er trennt keine Verbindung.</para>
 /// </summary>
 internal static partial class ActiveCallLog
 {
+    [LoggerMessage(EventId = 2119, Level = LogLevel.Information,
+        Message = "Annehmen und halten fuer wartenden Anruf gedrueckt ({Call})")]
+    public static partial void AcceptWaitingPressed(ILogger logger, string call);
+
+    [LoggerMessage(EventId = 2120, Level = LogLevel.Information,
+        Message = "Wartenden Anruf abgewiesen ({Call})")]
+    public static partial void DeclineWaitingPressed(ILogger logger, string call);
+
+    [LoggerMessage(EventId = 2121, Level = LogLevel.Information,
+        Message = "Halten in der Gespraechsansicht gedrueckt ({Call}, halten={OnHold})")]
+    public static partial void HoldPressed(ILogger logger, string call, bool onHold);
+
     [LoggerMessage(EventId = 2110, Level = LogLevel.Information,
         Message = "Annehmen in der Gespraechsansicht gedrueckt ({Call})")]
     public static partial void AcceptPressed(ILogger logger, string call);
