@@ -11,11 +11,11 @@ lesbar bleiben.
 | Was | Wo |
 |---|---|
 | Was nipp tun soll | **`NIPP-BUILD.md`** — die Spezifikation. Im Zweifel dort nachlesen |
-| Warum etwas davon abweicht | **`docs/decisions.md`** — ADR-001 bis ADR-083, neueste oben. **ADR-074** sagt, was «testbar» in der SDK-Schicht heisst (die Regel steht unten unter «Grenzen») |
+| Warum etwas davon abweicht | **`docs/decisions.md`** — ADR-001 bis ADR-084, neueste oben. **ADR-074** sagt, was «testbar» in der SDK-Schicht heisst (die Regel steht unten unter «Grenzen») |
 | **Was zuletzt passiert ist** | **`docs/stand.md`** — Meilenstein, was am Gerät aussteht, Chronologie |
 | **Was Erfahrung ist, nicht Regel** | **`docs/lehren.md`** — die teuren Stellen, gruppiert |
 | Wo das Projekt insgesamt steht | **`docs/plans/REVIEW-2026-09-12.md`** — 83 Befunde auf fünf Achsen, Massnahmen in Wellen |
-| **Was offen ist und was als Nächstes zu prüfen ist** | **`docs/stand.md`**, ganz oben (Stand 26.11.2026), und **`docs/test-matrix.md`** — die Pläne dazu unter `docs/plans/`, der laufende ist **`LOGBEFUNDE-PLAN.md`** |
+| **Was offen ist und was als Nächstes zu prüfen ist** | **`docs/stand.md`**, ganz oben, und **`docs/test-matrix.md`** — die Pläne dazu unter `docs/plans/`, der laufende ist **`LOGBEFUNDE-PLAN.md`** |
 | Der Einstieg für einen Tag am Gerät | `ABNAHME-ALLTAG.md` |
 
 ## Grenzen
@@ -81,7 +81,10 @@ lesbar bleiben.
   ab. Gelesen wird jetzt das Ereignis `OnEcCalibrationResult`, übersetzt in
   `EchoKalibrierung` (kein SDK-Enum nach aussen, ADR-074).
   **Auf dieser Maschine lautet die Antwort «kein Echo», und die
-  Echounterdrückung ist deshalb AUS.** Sie kostete sonst messbar: 10,2
+  Echounterdrückung ist deshalb AUS.** Vom 04. bis 30.11.2026 stand sie
+  unbemerkt wieder auf «an» (Ursache unbelegt) und verschlechterte nach
+  einem Halten hörbar das Gespräch — **vor jeder Aussage `settings.json`
+  lesen**, oder die Spalte `Echo` im Bericht. Sie kostete sonst messbar: 10,2
   Verwürfe je Gesprächsminute gegen 0,15 bis 1,78 ohne sie, dazu 124 Mal
   `Not enough ref samples, using zeroes` — und hörbar als «Rauschen und
   leichte Verzerrung gegen Ende». **Die Einstellung ist eine Entscheidung je
@@ -128,39 +131,26 @@ lesbar bleiben.
   Bericht — die Zahl, auf die es bei einer Meldung ankommt. `ProMinute`
   vergleicht Gespräche miteinander und misst **nicht** Hörbarkeit; der
   frühere Satz «1,4/Min ist hörbar gestört» war eine Annahme und ist
-  gestrichen. Steht in der Spalte `?`, stammt das Protokoll aus einer
-  Fassung vor **0.9.16** — gebaut war die Messung seit dem 12.10.2026,
-  ausgeliefert erst am 30.10., und dazwischen trugen **60 von 60**
-  Gesprächen ein `?`. **Am 02.11.2026 erstmals wirklich gemessen, und das
-  Ergebnis ist deutlicher als erwartet:** in fünf Gesprächen steht dort
-  **null** — auch im schlechtesten, das 32 Minuten lief, 147 Verwürfe hatte
-  und bei 4,59 je Minute stand. Nach der alten Skala wäre das «hörbar
-  gestört» gewesen; gehört hat es niemand.
+  gestrichen — am 02.11.2026 stand `Hoerbar` auch bei 4,59 je Minute auf
+  null. Ein `?` in einer Spalte heisst: das Protokoll ist älter als die
+  Messung.
 - **Die Störungszählung liest SDK-Protokolltexte im Wortlaut** (ADR-077,
   `SdkStoerung`). Das ist kein Umweg, sondern der einzige Weg: Verwürfe,
   Ticker-Verspätungen, Pufferfehler, volle Ausgabepuffer und die
   Selbstabschaltung des Echo-Cancellers meldet das SDK **ausschliesslich**
   über das Protokoll — es gibt dafür keinen Zähler und kein Ereignis.
-  **Seit 0.9.16 sind es sieben Arten:** dazugekommen sind
-  `AusgabepufferVoll` (`cannot write output buffer … not enough space`, 149
-  Vorkommen in vierzehn Tagen) und `TickerAufwachenSpaet`
-  (`MSTicker: late wakeup by N ms`). Beide bekamen **eigene** Arten und
-  eigene Spalten — wer einen vollen Ausgabepuffer zu den Verwürfen zählt,
-  kann sie nie wieder trennen. **Was sie bedeuten, ist ausdrücklich offen**
-  (L4); gezählt werden sie, damit die nächste Messung sie sieht. **Ändert eine SDK-Fassung ihre
-  Texte, hört die Zählung still auf zu zählen, und ein Bericht ohne Störungen
-  sieht aus wie ein gutes Gespräch** — dieselbe Klasse Fehler wie der Schutz an
-  der toten Methode weiter unten. `SdkStoerungTests` hält **zwölf** Zeilen im
-  Wortlaut fest; nach einem SDK-Wechsel dort zuerst nachsehen.
-  **Und es ist schon passiert, ohne SDK-Wechsel** (30.11.2026): alle sechs
-  Gespräche des Tages meldeten «Verwuerfe 0», im Protokoll standen elf
-  `Flow controlled bufferizer owned by [MSSpeexEC] … need to drop N ms` —
-  der Puffer **im Echo-Canceller**, den keine Prüfung kannte. Seither die
-  **achte** Art, `FlusspufferVerwurf`, mit eigener Spalte `FlussVerw`.
-  Ob er hörbar ist, ist offen.
-  **Dass die Zählung stimmt, ist am 02.11.2026 geprüft** (T338): die Zahlen
-  im Bericht wurden gegen die Protokollzeilen desselben Zeitraums gezählt —
-  25 gegen 25, 2 gegen 2, und null, wo der Bericht null sagt.
+  **Es sind acht Arten, und jede neue bekommt eine eigene Art und eine
+  eigene Spalte** — wer zwei zusammenzählt, kann sie nie wieder trennen.
+  Was `AusgabepufferVoll`, `TickerAufwachenSpaet` und `FlusspufferVerwurf`
+  (der Puffer im Echo-Canceller) bedeuten, ist offen (L4); gezählt werden
+  sie, damit die nächste Messung sie sieht.
+  **Eine Zeile, die die Zählung nicht kennt, sieht im Bericht aus wie ein
+  gutes Gespräch.** Das passiert bei einem SDK-Wechsel — und es ist am
+  30.11.2026 auch ohne passiert: alle Gespräche meldeten «Verwuerfe 0»,
+  im Protokoll standen elf Echo-Canceller-Verwürfe. **Wer einem Bericht mit
+  null nicht traut, zählt im Rohprotokoll nach** (T338 hat es am 02.11.2026
+  vorgemacht). `SdkStoerungTests` hält zwölf Zeilen im Wortlaut fest; nach
+  einem SDK-Wechsel dort zuerst nachsehen.
 - **Eine Ausnahme kommt nie in den nativen Rahmen zurück** (ADR-053). Die
   Callbacks des SDK kommen über einen Reverse-P/Invoke-Rahmen; der `try` in
   `SipPumpHost.OnTick` liegt **ausserhalb** davon. Deshalb drei Stellen:
@@ -563,17 +553,10 @@ Der Test hat am 14.09.2026 den Plan erwischt, der genau das erklärt.
   Rohprotokoll. Die Spalten, auf die es ankommt, sind **`ProMin`** (vergleicht Gespräche
   miteinander) und **`Hoerbar`** (wie viele Störungen die Flusskontrolle
   **nicht** in einer stillen Stelle unterbringen konnte — nur die hat jemand
-  gehört, ADR-080). Steht dort `?`, wurde die Frage nicht gemessen — und
-  **bis zum 30.10.2026 hiess das etwas anderes, als hier stand**: gebaut war
-  die Messung seit dem 12.10., ausgeliefert nicht, und deshalb trugen **alle
-  60** Gespräche der folgenden achtzehn Tage ein `?`. Seit **0.9.16** stimmt
-  der Satz wieder; ein `?` heisst jetzt wirklich «altes Protokoll».
-  **Dieselbe Spalte gibt es seit 0.9.16 zweimal mehr:** `PufVoll` (ein voller
-  Ausgabepuffer) und `TickAufw` (`late wakeup`) — zwei Störungsarten, die bis
-  dahin niemand gezählt hat, und was sie **bedeuten**, ist ausdrücklich
-  offen (L4). Daneben stehen `MOSmin` und
-  `Verlust%`, die bis zum 12.10.2026 in der Berichtszeile standen und vom
-  Werkzeug gar nicht gelesen wurden. **`-AlsObjekte` gibt die Zeilen an die
+  gehört, ADR-080). Ein `?` heisst «altes Protokoll, nicht gemessen».
+  Dazu `PufVoll`, `FlussVerw` (Echo-Canceller) und `TickAufw` — offen,
+  was sie bedeuten (L4) —, `MOSmin`, `Verlust%` und `Echo`.
+  **`-AlsObjekte` gibt die Zeilen an die
   Pipeline** statt sie zu formatieren — zum Sortieren und Exportieren. Findet es
   nichts, heisst das dreierlei und ist zu unterscheiden: zu alte Protokolle,
   nicht telefoniert, oder der Meldungstext in `TelephonyLog.CallReport` hat
@@ -977,7 +960,7 @@ erfüllt. Details: docs/environment.md.
 | Frage | Dokument |
 |---|---|
 | Was soll nipp tun? | **`NIPP-BUILD.md`** — die Spezifikation. Im Zweifel dort nachlesen |
-| Warum weicht etwas davon ab? | **`docs/decisions.md`** — ADR-001 bis ADR-083 |
+| Warum weicht etwas davon ab? | **`docs/decisions.md`** — ADR-001 bis ADR-084 |
 | Wo steht das Projekt insgesamt? | **`docs/plans/REVIEW-2026-09-12.md`** — 83 Befunde auf fünf Achsen, Massnahmenplan in Wellen. **`docs/plans/WELLE-0-PLAN.md`** — die fünf Schritte davor, alle umgesetzt |
 | Wo hakt die Bedienung? | **`docs/plans/UX-REVIEW-2.md`** — 20 Befunde (12.09.2026), davor **`docs/plans/UX-REVIEW.md`** — 25 Befunde. Umsetzungsstand jeweils ganz vorn |
 | Was passiert auf einem breiten Fenster? | **`docs/plans/BREITBILD-PLAN.md`** — zwei Spalten, Kacheln, der Detailbereich in der Zeile |
