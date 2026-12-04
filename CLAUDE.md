@@ -846,9 +846,14 @@ und ist vom `dotnet` im PATH **nicht** sichtbar; auf der x64-Maschine liegt es
 unter `C:\Program Files\dotnet`. Immer `.\build.ps1 <args>` benutzen, nie ein
 blankes `dotnet` — das Skript löst auf beiden den richtigen Host auf.
 
-**Auf der x64-Maschine fehlen im PATH der Bash-Shell `dotnet` und `gh`.** Die
-GitHub CLI liegt unter `C:\Program Files\GitHub CLI\gh.exe` (aus Bash:
-`"/c/Program Files/GitHub CLI/gh.exe"`); Python ist dort nicht installiert.
+**Auf der x64-Maschine** (nachgesehen am 04.12.2026): `dotnet`, `gh` und
+Python 3.12 **mit Pillow** (für `tools\Build-Icons.py`) liegen im PATH der
+Bash-Shell — hier stand bis dahin das Gegenteil. **Eine Git-Identität ist dort
+nicht eingerichtet:** ein Commit scheitert mit *Author identity unknown*,
+solange er nicht `git -c user.name=… -c user.email=…` mitbekommt. **Ein `!` im
+Prompt läuft in Bash, nicht in PowerShell** — ein PowerShell-Befehl dort bricht
+beim Einlesen ab und tut nichts. Und `powershell -Command .uild.ps1` aus
+Bash scheitert an der Ausführungsrichtlinie; das PowerShell-Werkzeug kann es.
 
 **Argumente mit `-p:` oder `-t:` brauchen den Stopp-Parser `--%`:**
 

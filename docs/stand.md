@@ -68,6 +68,11 @@ unauffällig (`MSNoiseSuppressor` max 6,6 ms). Der Bericht meldete trotzdem
 der blaue Vogel ersetzt die Tasse in jedem Symbol (EXE, Taskleiste,
 Infobereich, Titelleiste, Kacheln, Startbild des Setups); «Einstellungen →
 Info» zeigt das Logo mit Schriftzug (ADR-085). T350 am selben Tag bestanden.
+**Nebenbefund, offen:** zwei Testläufe hatten je **einen** roten Test, jedes
+Mal einen anderen, und ohne Änderung lief alles grün —
+`IntegrationSettingsViewModelTests.Eine_ausgegebene_Datei_laesst_sich_wieder_einlesen`
+und `BlfSynchronizationTests.Eine_nachgetragene_SIP_Adresse_wird_sofort_abonniert`
+(x64-Maschine). Vermutlich zeitabhängig; nicht untersucht.
 
 **Gebaut und als 0.9.19 ausgeliefert (30.11.2026, Workflow, Kanal stable):** die Leiste «Zweiter Anruf» mit «Annehmen und
 halten» und «Abweisen» (T346), «Makeln» nimmt einen klingelnden Anruf an
