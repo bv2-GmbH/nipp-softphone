@@ -67,7 +67,7 @@ unauffällig (`MSNoiseSuppressor` max 6,6 ms). Der Bericht meldete trotzdem
 **Neues Logo, als 0.9.20 ausgeliefert (04.12.2026, Workflow, Kanal stable):**
 der blaue Vogel ersetzt die Tasse in jedem Symbol (EXE, Taskleiste,
 Infobereich, Titelleiste, Kacheln, Startbild des Setups); «Einstellungen →
-Info» zeigt das Logo mit Schriftzug (ADR-085). Am Gerät offen: T350.
+Info» zeigt das Logo mit Schriftzug (ADR-085). T350 am selben Tag bestanden.
 
 **Gebaut und als 0.9.19 ausgeliefert (30.11.2026, Workflow, Kanal stable):** die Leiste «Zweiter Anruf» mit «Annehmen und
 halten» und «Abweisen» (T346), «Makeln» nimmt einen klingelnden Anruf an
