@@ -251,4 +251,38 @@ public class GespraechsBerichtTests
         Assert.Contains("Aus ?", zeile, StringComparison.Ordinal);
         Assert.Contains("Echo unbekannt", zeile, StringComparison.Ordinal);
     }
+
+    /// <summary>
+    /// Die Ausgaberate steht im Bericht (04.12.2026): die Verwuerfe je Minute
+    /// haengen an ihr, nicht an der Gespraechsqualitaet.
+    /// </summary>
+    [Fact]
+    public void Ausgaberate_steht_im_Bericht_und_die_initialisierte_schlaegt_Keep()
+    {
+        var b = Bericht();
+        b.Erfasse(new AudioFormatMeldung(AudioRichtung.Ausgabe, AudioFormatQuelle.Beibehalten, 48000, 0));
+        b.Erfasse(new AudioFormatMeldung(AudioRichtung.Ausgabe, AudioFormatQuelle.Beibehalten, 0, 2));
+
+        Assert.Contains("Ausgabe 48000 Hz/2 Kanaele,", b.AlsZeile(Null.AddMinutes(1), false), StringComparison.Ordinal);
+
+        b.Erfasse(new AudioFormatMeldung(AudioRichtung.Ausgabe, AudioFormatQuelle.Initialisiert, 16000, 1));
+
+        var zeile = b.AlsZeile(Null.AddMinutes(1), false);
+        Assert.Contains("Ausgabe 16000 Hz/1 Kanaele (wechselte),", zeile, StringComparison.Ordinal);
+        Assert.Contains("Eingabe ?,", zeile, StringComparison.Ordinal);
+    }
+
+    /// <summary>Mehrere gleiche Meldungen (Halten/Fortsetzen) sind kein Wechsel; die letzte gilt.</summary>
+    [Fact]
+    public void Gleiche_Rate_mehrfach_ist_kein_Wechsel()
+    {
+        var b = Bericht();
+        b.Erfasse(new AudioFormatMeldung(AudioRichtung.Eingabe, AudioFormatQuelle.Initialisiert, 48000, 2));
+        b.Erfasse(new AudioFormatMeldung(AudioRichtung.Eingabe, AudioFormatQuelle.Initialisiert, 48000, 2));
+
+        var zeile = b.AlsZeile(Null.AddMinutes(1), false);
+        Assert.Contains("Eingabe 48000 Hz/2 Kanaele,", zeile, StringComparison.Ordinal);
+        Assert.DoesNotContain("wechselte", zeile, StringComparison.Ordinal);
+        Assert.Contains("Ausgabe ?,", zeile, StringComparison.Ordinal);
+    }
 }

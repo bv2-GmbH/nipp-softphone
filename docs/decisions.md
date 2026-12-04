@@ -8,6 +8,82 @@ Format: neueste zuoberst. Status ist `angenommen`, `offen`, `abgelöst durch ADR
 
 ---
 
+## ADR-086 — Einstellungen: nur Geändertes wirkt, und das Protokoll sagt, was geändert wurde
+
+**Datum:** 04.12.2026 · **Status:** angenommen · **Entscheid:** Dominic, 04.12.2026 («mach alle») · **Bezug:** ADR-060, ADR-074, ADR-077, ADR-078, ADR-080, W1.7, T351–T356
+
+**Kontext.** Auswertung der Protokolle vom 22.11. bis 04.12.2026 (67 Gespräche):
+
+1. **Jedes Speichern meldete das Telefon kurz ab.** Am 04.12.2026 folgte auf
+   21 von 21 Speichervorgängen innerhalb einer Millisekunde
+   `Listening point destroying [2] channels`, die Anmeldung ging auf
+   «InProgress» (`Register refresher [503] reason [io error]`), alle zwölf
+   BLF-Abos wurden neu aufgebaut — auch für den Echo-Schalter oder die
+   Codec-Reihenfolge. Welcher Setter im `SettingsApplier` das auslöst, ist
+   **nicht gemessen**; Kandidaten sind DSCP, IPv6, Keep-Alive, Zertifikate,
+   NAT-Richtlinie.
+2. **Die Echounterdrückung ging unbemerkt an und aus.** Seit dem 30.11.
+   meldeten alle Gespräche bis 04.12. 12:14 «Echo an», um 14:44 aus, ab
+   15:10:57 wieder an. Belegen liess sich nichts: das Protokoll nannte beim
+   Speichern nur den Dateinamen, der Applier den Echo-Zustand gar nicht.
+3. **Verwürfe hängen am Ausgabegerät.** 48 kHz/2 Kanäle: 37 Gespräche,
+   10,85 je Minute (fast genau einer alle fünf Sekunden); 16 kHz/1 Kanal:
+   0,03; Jabra mit 16 kHz: 1,46. Hörbar war keiner (`Hoerbar 0`, ADR-080).
+4. Die Warnung «Tastenkürzel belegt» kam 29-mal, bei jedem Anwenden neu.
+5. Das Einstellungs-ViewModel ist ein Singleton, las die Einstellungen nur
+   beim Start und schrieb beim Speichern alle Felder aus seinem eigenen
+   Stand — eine Änderung von anderswo (Audiogerät im Infobereich, im
+   Gespräch) wurde vermutlich zurückgeschrieben (am Programm nicht gemessen,
+   im Test nachgestellt).
+
+**Entscheidung.**
+- `NetworkApplyGate` (rein, ohne SDK-Typ) vergleicht eine Signatur aus den
+  übertragenen Netz-, Zertifikats- und NAT-Werten und dem Pfad des
+  Zertifikatsbündels mit dem zuletzt angewendeten Stand. Der `SettingsApplier`
+  setzt die drei Teile nur bei Änderung, beim ersten Anwenden auf einem Core
+  immer. Die Bremse gilt für **alle** Kandidaten, weil der Auslöser nicht
+  gemessen ist.
+- Der Applier schreibt bei jedem Anwenden Echo-, Rausch- und
+  Aussteuerungszustand auf `Information`.
+- `SettingsService.Write` schreibt auf `Information`, **welche Felder** sich
+  geändert haben und über welchen Weg (`Save`, `SaveFromProfile`,
+  `SaveViewState`) — Pfade, nie Werte (§21.2). Verglichen wird mit
+  Passwörtern, damit auch ein geändertes Passwort einen Pfad ergibt.
+- Die Einstellungsseite lädt fremde Änderungen nach: beim Anzeigen und bei
+  `SettingsService.Changed`, über `DispatcherQueue.Post`. Eigene
+  Speichervorgänge erkennt das ViewModel am Stand und lässt sie aus.
+- Der Gesprächsbericht trägt `Ausgabe N Hz/K Kanaele` und `Eingabe …`
+  (`SdkAudioFormat`, aus `output initialized` oder der Warnung `Keep N Hz`,
+  sonst `?`). `Zeige-Gespraeche.ps1` zeigt die Spalte `AusHz`. **Verwürfe je
+  Minute vergleichen nur Gespräche mit gleicher Ausgaberate.** Keine neunte
+  Störungsart — die Rate ist eine Eigenschaft, keine Störung.
+- `GlobalHotkeyService` warnt «belegt» einmal je Sitzung, Rolle und Kürzel;
+  der erneute Versuch bleibt.
+
+**Bewusst nicht gemacht.**
+- **Netzverlust sofort melden.** Zwischen «Internet erreichbar: false» und der
+  Meldung ans SDK lagen am 25.11. 4,6 s statt der gewollten 2 s, und in der
+  Zeit stehen bis zu 110 DNS-Fehlerzeilen. Die 2 s sind gewollt (L5); die
+  fehlenden 2,3 s liegen zwischen Ablauf der Entprellung und dem Aufruf am
+  UI-Thread, Ursache **nicht belegt**. Zwei Debug-Zeilen
+  (`DebounceElapsed`, `UiThreadReached`) messen es beim nächsten Mal.
+- **Chat-Teile des SDK abschalten.** Rund 350 `Unable to subscribe to the
+  conference event package` und 274 `[LIME] No identity key` in 14 Tagen.
+  Der Wrapper hat keinen Schalter, der das sicher trifft (`DisableChat`
+  sperrt nur eingehende Nachrichten; für LIME gibt es keinen Core-Schalter,
+  ein Eingriff ginge an ZRTP). Vermutlich stammen die Abos aus Chatrooms in
+  `linphone.db`; das ist zu messen, bevor jemand dort aufräumt.
+- **Das Protokoll von Debug auf Information stellen.** Alle sechs in den
+  Protokollen vorkommenden Störungsarten kommen als Warnung oder Fehler und
+  würden auch dann gezählt. Die Stufe von `too many samples to drop` —
+  Grundlage der Spalte `Hoerbar` — kommt in keinem Protokoll vor und ist
+  **ungemessen**. Bis sie belegt ist, bleibt Debug.
+
+**Konsequenz.** Prüfzeilen T351–T356. Ein Speichern sollte keine Neuanmeldung
+mehr kosten; fällt trotzdem `Listening point destroying` nach einem
+Speichern, liegt der Auslöser ausserhalb der Netzteile (vermutlich Töne oder
+Audio) und ist dort zu suchen.
+
 ## ADR-085 — Neues Logo: der Vogel als Symbol, das Logo mit Schriftzug in den Einstellungen
 
 **Datum:** 04.12.2026 · **Status:** angenommen · **Entscheid:** Dominic, 04.12.2026 · **Bezug:** §16.2, §20.4

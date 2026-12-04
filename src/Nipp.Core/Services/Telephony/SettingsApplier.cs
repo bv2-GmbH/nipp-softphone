@@ -1,4 +1,4 @@
-using Linphone;
+﻿using Linphone;
 using Microsoft.Extensions.Logging;
 using Nipp.Core.Services.Settings;
 
@@ -19,13 +19,69 @@ namespace Nipp.Core.Services.Telephony;
 /// </summary>
 public sealed class SettingsApplier(ILogger<SettingsApplier> logger, RootCertificates rootCertificates)
 {
+    // Zuletzt uebertragener Netz-/NAT-Stand und der Core, dem er galt.
+    private WeakReference<LinphoneCore>? _lastCore;
+    private NetworkApplyGate.Signature? _lastNetwork;
+
     /// <summary>
     /// Wendet an, was sich im Betrieb ändern lässt.
     /// </summary>
     public void Apply(LinphoneCore core, NippSettings settings)
     {
-        ApplyNetwork(core, settings.Network);
-        ApplyNatMedia(core, settings.NatMedia);
+        // Netz, Zertifikate und NAT nur, wenn sich daran etwas geaendert hat
+        // (ADR-060). Gemessen im Protokoll vom 04.12.2026: bei 21 von 21
+        // Speichervorgaengen stand innerhalb einer Millisekunde danach
+        // «Listening point destroying [2] channels», die Anmeldung ging auf
+        // Progress und alle BLF-Dialoge wurden neu aufgebaut — auch bei einer
+        // reinen Echo- oder Codec-Aenderung. Welcher Setter es ausloest, ist
+        // nicht gemessen; deshalb gilt die Bremse fuer alle Kandidaten.
+        //
+        // Der gemerkte Stand gehoert zu genau einem Core: ein anderer (neu
+        // erzeugter) Core hat ihn nie bekommen und bekommt alles.
+        var rootCa = rootCertificates.Ensure();
+        var current = NetworkApplyGate.SignatureOf(settings.Network, settings.NatMedia, rootCa);
+
+        NetworkApplyGate.Signature? previous = null;
+        if (_lastCore is { } weak && weak.TryGetTarget(out var known) && ReferenceEquals(known, core))
+        {
+            previous = _lastNetwork;
+        }
+
+        var parts = NetworkApplyGate.Decide(previous, current);
+
+        if (parts == NetworkApplyGate.Parts.None)
+        {
+            SettingsApplierLog.NetworkSkipped(logger);
+        }
+        else
+        {
+            if (parts.HasFlag(NetworkApplyGate.Parts.Network))
+            {
+                ApplyNetwork(core, settings.Network);
+            }
+
+            if (parts.HasFlag(NetworkApplyGate.Parts.Certificates))
+            {
+                ApplyCertificates(core, settings.Network, rootCa);
+            }
+
+            if (parts.HasFlag(NetworkApplyGate.Parts.NatMedia))
+            {
+                ApplyNatMedia(core, settings.NatMedia);
+            }
+
+            SettingsApplierLog.NetworkApplied(logger, NetworkApplyGate.Describe(parts));
+        }
+
+        // §2: Video bleibt aus, unabhaengig von allem anderen.
+        core.VideoCaptureEnabled = false;
+        core.VideoDisplayEnabled = false;
+
+        // Erst nach dem Erfolg merken: wirft ein Setter, gilt der Stand als
+        // nicht uebertragen und der naechste Aufruf versucht es erneut.
+        _lastCore = new WeakReference<LinphoneCore>(core);
+        _lastNetwork = current;
+
         ApplyAudio(core, settings.Audio);
         ApplyCodecs(core, settings.Codecs);
 
@@ -51,7 +107,7 @@ public sealed class SettingsApplier(ILogger<SettingsApplier> logger, RootCertifi
         SettingsApplierLog.AudioApplied(logger);
     }
 
-    private void ApplyNetwork(LinphoneCore core, NetworkSettings network)
+    private static void ApplyNetwork(LinphoneCore core, NetworkSettings network)
     {
         core.SetAudioPortRange(network.RtpPortMin, network.RtpPortMax);
 
@@ -69,8 +125,6 @@ public sealed class SettingsApplier(ILogger<SettingsApplier> logger, RootCertifi
         // §9.2: Keep-Alive-Intervall. Das SDK kennt nur einen Schalter am Core;
         // das Intervall selbst steht in der Registrierungsdauer des Kontos.
         core.KeepAliveEnabled = network.KeepAliveSeconds > 0;
-
-        ApplyCertificates(core, network);
     }
 
     /// <summary>
@@ -81,9 +135,9 @@ public sealed class SettingsApplier(ILogger<SettingsApplier> logger, RootCertifi
     /// Ohne beides zusammen war „Serverzertifikat prüfen" eine Einstellung
     /// ohne Wirkung.
     /// </summary>
-    private void ApplyCertificates(LinphoneCore core, NetworkSettings network)
+    private void ApplyCertificates(LinphoneCore core, NetworkSettings network, string? rootCa)
     {
-        if (rootCertificates.Ensure() is { } bundle)
+        if (rootCa is { } bundle)
         {
             core.RootCa = bundle;
         }
@@ -133,11 +187,9 @@ public sealed class SettingsApplier(ILogger<SettingsApplier> logger, RootCertifi
         natPolicy.IceEnabled = nat.EnableIce;
         natPolicy.TurnEnabled = nat.EnableTurn;
         core.NatPolicy = natPolicy;
-
-        // §2: Video bleibt aus, unabhängig von allem anderen.
-        core.VideoCaptureEnabled = false;
-        core.VideoDisplayEnabled = false;
     }
+
+    private static string OnOff(bool value) => value ? "an" : "aus";
 
     private void ApplyAudio(LinphoneCore core, AudioSettings audio)
     {
@@ -157,6 +209,12 @@ public sealed class SettingsApplier(ILogger<SettingsApplier> logger, RootCertifi
         // Funktion einschaltet, von der ihr Hersteller abrät, ist keine
         // Vorgabe, sondern eine Falle.
         core.AgcEnabled = audio.AutomaticGainControl;
+
+        // Bei JEDEM Uebertragen, auch beim Geraetewechsel: bis hierher stand
+        // nirgends im Protokoll, wann die Echounterdrueckung an- und ausging,
+        // und das war wochenlang unbelegbar.
+        SettingsApplierLog.AudioProcessing(logger,
+            OnOff(audio.EchoCancellation), OnOff(audio.NoiseSuppression), OnOff(audio.AutomaticGainControl));
 
         ApplyRingtone(core, audio);
         ApplyRingback(core);

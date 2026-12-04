@@ -26,6 +26,58 @@ public sealed class GespraechsBericht
 {
     private readonly List<CallQuality> _messungen = [];
     private readonly Dictionary<StoerungsArt, (int Anzahl, int Hoechstwert)> _stoerungen = [];
+    private readonly FormatSeite _ausgabe = new();
+    private readonly FormatSeite _eingabe = new();
+
+    /// <summary>Rate und Kanäle einer Geräteseite, mit der Rangfolge der Quellen.</summary>
+    private sealed class FormatSeite
+    {
+        private int _initHertz;
+        private int _initKanaele;
+        private int _beibehaltenHertz;
+        private int _beibehaltenKanaele;
+        private readonly HashSet<int> _gesehen = [];
+
+        public int Hertz => _initHertz > 0 ? _initHertz : _beibehaltenHertz;
+
+        public int Kanaele => _initKanaele > 0 ? _initKanaele : _beibehaltenKanaele;
+
+        public bool Gewechselt => _gesehen.Count > 1;
+
+        public void Nimm(AudioFormatMeldung f)
+        {
+            if (f.Hertz > 0)
+            {
+                _gesehen.Add(f.Hertz);
+            }
+
+            if (f.Quelle == AudioFormatQuelle.Initialisiert)
+            {
+                // Die letzte Initialisierung gilt, ein fehlender Wert in ihr
+                // lässt den früheren stehen.
+                _initHertz = f.Hertz > 0 ? f.Hertz : _initHertz;
+                _initKanaele = f.Kanaele > 0 ? f.Kanaele : _initKanaele;
+            }
+            else
+            {
+                _beibehaltenHertz = f.Hertz > 0 ? f.Hertz : _beibehaltenHertz;
+                _beibehaltenKanaele = f.Kanaele > 0 ? f.Kanaele : _beibehaltenKanaele;
+            }
+        }
+
+        public string Text()
+        {
+            if (Hertz == 0 && Kanaele == 0)
+            {
+                return "?";
+            }
+
+            var hz = Hertz > 0 ? $"{Hertz} Hz" : "? Hz";
+            var k = Kanaele > 0 ? $"{Kanaele} Kanaele" : "? Kanaele";
+
+            return Gewechselt ? $"{hz}/{k} (wechselte)" : $"{hz}/{k}";
+        }
+    }
 
     /// <summary>Wann das Gespräch verbunden wurde.</summary>
     public DateTimeOffset Beginn { get; }
@@ -68,6 +120,41 @@ public sealed class GespraechsBericht
             Math.Max(bisher.Hoechstwert, stoerung.Wert));
     }
 
+    /// <summary>
+    /// Nimmt ein gemeldetes Audioformat auf (04.12.2026). <b>Das ist keine
+    /// Störung</b> und zählt nirgends mit: es ist eine Eigenschaft des
+    /// Gesprächs, die erklärt, wie <c>ProMin</c> zu lesen ist.
+    ///
+    /// <para><b>Mehrere Meldungen in einem Gespräch</b> (Halten und
+    /// Fortsetzen öffnen das Gerät neu, ein Gerätewechsel ebenso — im Protokoll
+    /// vom 04.12.2026 steht pro Halten/Fortsetzen eine neue <c>initialized</c>-
+    /// Zeile): <b>die letzte gilt</b>, denn sie beschreibt das Gerät, mit dem
+    /// das Gespräch endete. Das Maximum wäre falsch, sobald auf ein
+    /// langsameres Gerät gewechselt wurde. <b>Wechselt die Rate im Lauf des
+    /// Gesprächs wirklich</b>, steht «wechselte» daneben — dann vergleicht
+    /// <c>ProMin</c> zwei Formate in einer Zahl.</para>
+    ///
+    /// <para><b>Vorrang hat die <c>initialized</c>-Zeile</b>, weil sie sagt,
+    /// was geöffnet wurde. Fehlt sie (sie kommt nur auf Debug-Stufe), gilt
+    /// die Rate aus <c>Keep N Hz</c>. Fehlt auch die, bleibt <c>?</c>: ein
+    /// Gerät, das die gewünschten 8000 Hz selbst kann, warnt nicht, und eine
+    /// erfundene Rate wäre schlimmer als keine.</para>
+    /// </summary>
+    public void Erfasse(AudioFormatMeldung format)
+    {
+        var seite = format.Richtung == AudioRichtung.Ausgabe ? _ausgabe : _eingabe;
+
+        seite.Nimm(format);
+    }
+
+    /// <summary>Die Rate, die der Bericht für diese Seite führt; <c>0</c>, wenn unbekannt.</summary>
+    public int Hertz(AudioRichtung richtung) =>
+        (richtung == AudioRichtung.Ausgabe ? _ausgabe : _eingabe).Hertz;
+
+    /// <summary>Die Kanalzahl für diese Seite; <c>0</c>, wenn unbekannt.</summary>
+    public int Kanaele(AudioRichtung richtung) =>
+        (richtung == AudioRichtung.Ausgabe ? _ausgabe : _eingabe).Kanaele;
+
     /// <summary>Wie oft eine Störungsart vorkam.</summary>
     public int Anzahl(StoerungsArt art) => _stoerungen.GetValueOrDefault(art).Anzahl;
 
@@ -102,6 +189,17 @@ public sealed class GespraechsBericht
             $"Echo {EchoText()}",
             $"Aus {Kurz(Ausgabegeraet)}",
             $"Ein {Kurz(Eingabegeraet)}",
+
+            // Die Rate, mit der das Geraet laeuft — keine Stoerung, sondern
+            // die Eigenschaft, an der die Verwuerfe je Minute haengen:
+            // 22.11. bis 04.12.2026 gemessen 10,85/Min bei 48000 Hz und 2
+            // Kanaelen gegen 0,03/Min bei 16000 Hz und 1 Kanal. Verwuerfe je
+            // Minute vergleichen nur Gespraeche mit gleicher Ausgaberate.
+            // «?» heisst: im Protokoll stand nichts davon (die initialized-
+            // Zeile kommt nur auf Debug, die Keep-Warnung nur, wenn das Geraet
+            // die gewuenschte Rate nicht kann).
+            $"Ausgabe {_ausgabe.Text()}",
+            $"Eingabe {_eingabe.Text()}",
         };
 
         if (_messungen.Count > 0)

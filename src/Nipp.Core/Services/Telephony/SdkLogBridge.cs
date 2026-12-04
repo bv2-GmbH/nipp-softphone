@@ -50,6 +50,13 @@ public sealed class SdkLogBridge
     public event EventHandler<Stoerung>? StoerungErkannt;
 
     /// <summary>
+    /// Meldet Rate und Kanalzahl eines Audiogeraets, wie das SDK sie ins
+    /// Protokoll schreibt (<see cref="SdkAudioFormat"/>). Feuert im selben
+    /// SDK-Callback wie <see cref="StoerungErkannt"/> — zaehlen, zurueckkehren.
+    /// </summary>
+    public event EventHandler<AudioFormatMeldung>? AudioFormatErkannt;
+
+    /// <summary>
     /// Ob das SDK gerade auf Debug-Lautstärke steht. Der Gesprächsbericht
     /// nennt es mit, weil «null Störungen» bei abgeschaltetem Protokoll etwas
     /// anderes heisst als bei eingeschaltetem.
@@ -124,6 +131,14 @@ public sealed class SdkLogBridge
         if (stoerung is { } erkannt)
         {
             StoerungErkannt?.Invoke(this, erkannt);
+        }
+
+        // Dieselbe Stelle, aus demselben Grund: das Audioformat des Geraets
+        // meldet das SDK nur ueber das Protokoll. Keine Stoerung — ein
+        // eigenes Ereignis.
+        else if (SdkAudioFormat.Lies(text) is { } format)
+        {
+            AudioFormatErkannt?.Invoke(this, format);
         }
 
         SdkLogBridgeLog.SdkMessage(_logger, Map(level), domain ?? "sdk", LogMasking.SipLine(text));

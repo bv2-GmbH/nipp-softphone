@@ -20,7 +20,7 @@ public sealed class SettingsService
     private readonly SecretStore _secrets;
     private readonly ILogger<SettingsService> _logger;
 
-    private static readonly JsonSerializerOptions JsonOptions = new()
+    internal static readonly JsonSerializerOptions JsonOptions = new()
     {
         WriteIndented = true,
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
@@ -122,7 +122,7 @@ public sealed class SettingsService
     /// Speichert. Passwörter gehen in den <see cref="SecretStore"/> und werden
     /// aus der Klartextdatei entfernt — §10: „niemals Klartext".
     /// </summary>
-    public void Save(NippSettings settings) => Write(settings, notify: true);
+    public void Save(NippSettings settings) => Write(settings, notify: true, herkunft: "Save");
 
     /// <summary>
     /// Speichert, <b>ohne</b> die geänderten Pfade als Benutzeränderung zu
@@ -135,7 +135,7 @@ public sealed class SettingsService
     /// Start ins Leere.</para>
     /// </summary>
     public void SaveFromProfile(NippSettings settings) =>
-        Write(settings, notify: true, markUserChanges: false);
+        Write(settings, notify: true, markUserChanges: false, herkunft: "SaveFromProfile");
 
     /// <summary>
     /// Speichert einen reinen <b>Anzeigezustand</b> — Wähltastatur ein- oder
@@ -164,7 +164,8 @@ public sealed class SettingsService
     /// nur die Gelegenheiten vermehrt, die DPAPI-Datei in einem ungünstigen
     /// Moment zu erwischen.
     /// </summary>
-    public void SaveViewState(NippSettings settings) => Write(settings, notify: false);
+    public void SaveViewState(NippSettings settings) =>
+        Write(settings, notify: false, herkunft: "SaveViewState");
 
     /// <summary>
     /// Schreibt die Einstellungen an einen frei gewählten Ort — <b>ohne
@@ -403,7 +404,7 @@ public sealed class SettingsService
         return true;
     }
 
-    private void Write(NippSettings settings, bool notify, bool markUserChanges = true)
+    private void Write(NippSettings settings, bool notify, string herkunft, bool markUserChanges = true)
     {
         // Die letzte Verteidigungslinie: was hier durchgeht, gilt.
         //
@@ -500,6 +501,18 @@ public sealed class SettingsService
                     + "Programm die Datei kurz — noch einmal versuchen. Die bisherigen "
                     + "Einstellungen gelten weiter.");
         }
+
+        // <b>Welches Feld, durch welchen Weg</b> (04.12.2026). Die Echounter-
+        // drückung ging seit dem 04.11.2026 mehrfach unbemerkt an und aus, und
+        // im Protokoll stand bei jedem Speichern nur der Dateiname — wann und
+        // durch wen, war nie zu belegen. Verglichen wird gegen den bisherigen
+        // Stand <i>mit</i> Passwörtern (die Datei trägt keine), damit auch ein
+        // geändertes Passwort einen Pfad ergibt. Geschrieben werden nur Pfade,
+        // nie Werte (§21.2, ADR-022).
+        SettingsLog.Changed(
+            _logger,
+            herkunft,
+            SettingsChanges.Describe(SettingsChanges.Paths(_current, settings)));
 
         _current = settings;
         _lastWritten = inhalt;
@@ -635,8 +648,99 @@ public sealed class SettingsService
     }
 }
 
+/// <summary>
+/// Welche Felder sich zwischen zwei Ständen geändert haben — als <b>Pfade</b>,
+/// nie als Werte (04.12.2026).
+///
+/// <para>Rein: zwei Bäume aus derselben Serialisierung wie die Datei, Blattpfade
+/// der Unterschiede. Werte kommen nie in die Ausgabe — ein Passwort, eine
+/// Rufnummer oder der Name einer Nebenstelle gehören nicht ins Protokoll.</para>
+/// </summary>
+public static class SettingsChanges
+{
+    /// <summary>So viele Pfade stehen höchstens in einer Zeile.</summary>
+    public const int MaxPaths = 20;
+
+    /// <summary>
+    /// Pfade der geänderten Felder, in Reihenfolge der Serialisierung. Listen
+    /// gleicher Länge werden elementweise verglichen (<c>Accounts[0].Password</c>),
+    /// Listen anderer Länge als Ganzes gemeldet (<c>Contacts.Team</c>).
+    /// <c>UserOverrides</c> ist Buchführung über die Änderung und kein Feld.
+    /// </summary>
+    public static IReadOnlyList<string> Paths(NippSettings alt, NippSettings neu)
+    {
+        var pfade = new List<string>();
+
+        Compare(
+            JsonSerializer.SerializeToNode(alt, SettingsService.JsonOptions),
+            JsonSerializer.SerializeToNode(neu, SettingsService.JsonOptions),
+            string.Empty,
+            pfade);
+
+        pfade.RemoveAll(static p => p == nameof(NippSettings.UserOverrides)
+            || p.StartsWith(nameof(NippSettings.UserOverrides) + "[", StringComparison.Ordinal));
+
+        return pfade;
+    }
+
+    /// <summary>Die Pfade als eine Zeile, auf <see cref="MaxPaths"/> gedeckelt.</summary>
+    public static string Describe(IReadOnlyList<string> pfade, int max = MaxPaths)
+    {
+        if (pfade.Count == 0)
+        {
+            return "kein Feld (nur Markierungen)";
+        }
+
+        var text = string.Join(", ", pfade.Take(max));
+
+        return pfade.Count > max ? $"{text} und {pfade.Count - max} weitere" : text;
+    }
+
+    private static void Compare(JsonNode? alt, JsonNode? neu, string pfad, List<string> pfade)
+    {
+        if (alt is JsonObject a && neu is JsonObject n)
+        {
+            foreach (var key in a.Select(static p => p.Key).Union(n.Select(static p => p.Key)))
+            {
+                a.TryGetPropertyValue(key, out var av);
+                n.TryGetPropertyValue(key, out var nv);
+                Compare(av, nv, pfad.Length == 0 ? key : pfad + "." + key, pfade);
+            }
+
+            return;
+        }
+
+        if (alt is JsonArray la && neu is JsonArray ln && la.Count == ln.Count)
+        {
+            for (var i = 0; i < la.Count; i++)
+            {
+                Compare(la[i], ln[i], $"{pfad}[{i}]", pfade);
+            }
+
+            return;
+        }
+
+        if (alt is null && neu is null)
+        {
+            return;
+        }
+
+        if (alt is null || neu is null
+            || !string.Equals(alt.ToJsonString(), neu.ToJsonString(), StringComparison.Ordinal))
+        {
+            pfade.Add(pfad);
+        }
+    }
+}
+
 internal static partial class SettingsLog
 {
+    // Nur Pfade, nie Werte (04.12.2026). {Origin} ist der öffentliche Weg:
+    // Save (Benutzer), SaveFromProfile (Profil), SaveViewState (Anzeige).
+    [LoggerMessage(EventId = 2514, Level = LogLevel.Information,
+        Message = "Einstellungen geaendert ({Origin}): {Paths}")]
+    public static partial void Changed(ILogger logger, string origin, string paths);
+
     [LoggerMessage(EventId = 2500, Level = LogLevel.Information,
         Message = "Einstellungen geladen aus {Path} ({Accounts} Konten)")]
     public static partial void Loaded(ILogger logger, string path, int accounts);

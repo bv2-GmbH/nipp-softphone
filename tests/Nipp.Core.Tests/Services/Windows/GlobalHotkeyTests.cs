@@ -66,4 +66,32 @@ public sealed class GlobalHotkeyTests
         Assert.Equal(space, leertaste);
         Assert.Equal(0x20u, space);
     }
+
+    [Fact]
+    public void MeldetDasselbeKuerzelNurEinmalJeRolle()
+    {
+        var gemeldet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        Assert.True(GlobalHotkeyService.MeldungsSchluessel.ErstesMal(
+            gemeldet, HotkeyRole.AnnehmenAuflegen, "Ctrl+Shift+A", "belegt"));
+        Assert.False(GlobalHotkeyService.MeldungsSchluessel.ErstesMal(
+            gemeldet, HotkeyRole.AnnehmenAuflegen, "ctrl+shift+a", "belegt"));
+    }
+
+    [Fact]
+    public void EinGeaendertesKuerzelOderEineAndereRolleDarfWiederMelden()
+    {
+        var gemeldet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        Assert.True(GlobalHotkeyService.MeldungsSchluessel.ErstesMal(
+            gemeldet, HotkeyRole.AnnehmenAuflegen, "Ctrl+Shift+A", "belegt"));
+
+        // Gegenprobe: die Bremse darf eine neue Lage nicht verschlucken.
+        Assert.True(GlobalHotkeyService.MeldungsSchluessel.ErstesMal(
+            gemeldet, HotkeyRole.AnnehmenAuflegen, "Ctrl+Shift+B", "belegt"));
+        Assert.True(GlobalHotkeyService.MeldungsSchluessel.ErstesMal(
+            gemeldet, HotkeyRole.Stumm, "Ctrl+Shift+A", "belegt"));
+        Assert.True(GlobalHotkeyService.MeldungsSchluessel.ErstesMal(
+            gemeldet, HotkeyRole.AnnehmenAuflegen, "Ctrl+Shift+A", "unlesbar"));
+    }
 }

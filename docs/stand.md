@@ -39,6 +39,36 @@ aufgesetzt, mit Teams, ohne SIP-Konto) — siehe «Umgebungsvorbehalt» in
 ---
 
 
+**04.12.2026 — vierzehn Tage Protokoll ausgewertet, acht Befunde, ADR-086.**
+
+Ausgewertet die Protokolle vom 22.11. bis 04.12.2026 (67 Gespräche, rund
+220 MB, Arbeitsplatz von Dominic). Gebaut, nicht ausgeliefert, Prüfzeilen
+T351–T356:
+
+- **Jedes Speichern der Einstellungen baute die SIP-Kanäle ab** (21 von 21
+  am 04.12.) und kostete eine Neuanmeldung samt Neuabo aller Lampen. Der
+  `SettingsApplier` setzt Netz, Zertifikate und NAT jetzt nur bei Änderung
+  (`NetworkApplyGate`). Welcher Setter der Auslöser war, ist nicht gemessen.
+- **Die Echounterdrückung steht wieder an** — seit dem 30.11. alle Gespräche
+  «Echo an», am 04.12. um 14:44 aus, ab 15:10:57 wieder an. Belegen liess es
+  sich nicht; deshalb schreibt nipp jetzt, **welches Feld** beim Speichern
+  geändert wurde, und bei jedem Anwenden den Echo-Zustand.
+- **Verwürfe hängen am Ausgabegerät:** 10,85 je Minute bei 48 kHz/Stereo,
+  nahe null bei 16 kHz, nie hörbar. Der Bericht nennt jetzt die Ausgaberate,
+  `Zeige-Gespraeche.ps1` die Spalte `AusHz`.
+- Die Einstellungsseite lädt Änderungen von anderswo nach (vermuteter
+  Rückschreibfehler, im Test nachgestellt); das belegte Tastenkürzel warnt
+  einmal je Sitzung.
+- **Offen gelassen, mit Grund** (ADR-086): Netzverlust sofort melden (L5 —
+  zwei Debug-Zeilen messen die fehlenden 2,3 s), Chat-Teile des SDK
+  abschalten (kein sicherer Schalter; vermutlich Chatrooms in `linphone.db`),
+  Protokoll auf Information (die Stufe der `Hoerbar`-Zeile ist ungemessen).
+- **Nebenbei:** das Protokoll steht im Alltag auf Debug (15–23 MB je Tag),
+  nicht auf Information, wie `CLAUDE.md` es beschreibt.
+
+---
+
+
 **30.11.2026 — ein Anklopfer unterbrach ein Gespräch, und danach klang es schlechter.**
 
 Gemeldet von Dominic: im Gespräch kam ein zweiter Anruf, das Gespräch wurde

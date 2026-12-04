@@ -384,6 +384,7 @@ public sealed class SipService : ISipService, ISipEventPump, IDisposable
         // ADR-077: die Störungszählung läuft über die Protokollbrücke, weil
         // das SDK diese vier Ereignisse nirgendwo sonst meldet.
         _sdkLog.StoerungErkannt += OnStoerungErkannt;
+        _sdkLog.AudioFormatErkannt += OnAudioFormatErkannt;
 
         _bridge = new SipEventBridge(_core, _logger);
         _bridge.RegistrationChanged += OnBridgeRegistrationChanged;
@@ -2108,6 +2109,25 @@ public sealed class SipService : ISipService, ISipEventPump, IDisposable
             if (tracked.Info.Status == CallStatus.Connected && tracked.Bericht is { } bericht)
             {
                 bericht.Erfasse(stoerung);
+                return;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Ordnet ein gemeldetes Audioformat dem verbundenen Gespräch zu — auf
+    /// demselben Weg und mit derselben Einschränkung wie
+    /// <see cref="OnStoerungErkannt"/>. Was vor <c>Connected</c> gemeldet wird
+    /// (Rufton, Gerät beim Start geöffnet), verfällt; am 04.12.2026 kamen die
+    /// Meldungen des Gesprächs rund 250 ms <b>nach</b> <c>Connected</c>.
+    /// </summary>
+    private void OnAudioFormatErkannt(object? sender, AudioFormatMeldung format)
+    {
+        foreach (var tracked in _calls.Values)
+        {
+            if (tracked.Info.Status == CallStatus.Connected && tracked.Bericht is { } bericht)
+            {
+                bericht.Erfasse(format);
                 return;
             }
         }

@@ -547,6 +547,70 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
     public void Load() => Batch(LoadCore, schreiben: false);
 
     /// <summary>
+    /// Der Stand von <see cref="SettingsService.Current"/>, den dieses
+    /// ViewModel zuletzt gelesen oder selbst geschrieben hat (Referenz).
+    /// </summary>
+    private NippSettings? _bekannterStand;
+
+    /// <summary>
+    /// Schreibt über <see cref="SettingsService.Save"/> und merkt sich den
+    /// Stand als den eigenen — ohne das hielte <see cref="ReloadIfChangedElsewhere"/>
+    /// jedes eigene Speichern für eine fremde Änderung.
+    /// </summary>
+    private void SaveOwn(NippSettings settings)
+    {
+        // Feuert <c>Changed</c> auf dem UI-Thread, läuft der Empfänger der
+        // Seite synchron mitten in <c>Save</c> — vor dem Vermerk unten. Das
+        // Kennzeichen hält ihn solange draussen.
+        _speichertSelbst = true;
+
+        try
+        {
+            _settings.Save(settings);
+            _bekannterStand = _settings.Current;
+        }
+        finally
+        {
+            _speichertSelbst = false;
+        }
+    }
+
+    private bool _speichertSelbst;
+
+    /// <summary>
+    /// Zieht nach, was eine <b>andere Stelle</b> an den Einstellungen geändert
+    /// hat (04.12.2026, vermutet, nicht gemessen).
+    ///
+    /// <para>Das ViewModel ist ein Singleton und las die Einstellungen nur im
+    /// Konstruktor. <see cref="Compose"/> baut aber alle Felder, die es führt,
+    /// aus dem <b>eigenen</b> Stand — wer im Infobereich das Audiogerät
+    /// umgestellt hatte, bekam es mit der nächsten Änderung auf dieser Seite
+    /// zurückgeschrieben. Die Seite ruft das beim Anzeigen und bei
+    /// <see cref="SettingsService.Changed"/> (über <c>DispatcherQueue.Post</c>,
+    /// das Ereignis kann auf einem fremden Thread feuern).</para>
+    ///
+    /// <para><b>Verglichen wird die Referenz auf den aktuellen Stand</b>, nicht
+    /// das Ereignis: ein eigenes Speichern hat ihn schon als bekannt vermerkt,
+    /// löst also kein Nachladen aus (sonst Endlosschleife und Eingabeverlust),
+    /// und ein verspätet eintreffendes Ereignis fragt nach dem Stand von jetzt.
+    /// <b>Bewusst in Kauf genommen:</b> ein Feld, in dem der Benutzer gerade
+    /// tippt, wird beim Nachladen überschrieben — das geschieht nur bei einer
+    /// Änderung von aussen und ist selten. Meldung, Fehler und Neustarthinweis
+    /// bleiben stehen; die Sammlungen werden geleert und neu gefüllt, das
+    /// Codec-Abonnement hängt dabei an jedem neuen Eintrag genau einmal.</para>
+    /// </summary>
+    public bool ReloadIfChangedElsewhere()
+    {
+        if (_speichertSelbst || ReferenceEquals(_settings.Current, _bekannterStand))
+        {
+            return false;
+        }
+
+        Batch(LoadCore, schreiben: false);
+        return true;
+    }
+
+    /// <summary>
     /// Fuellt die Felder aus der Datei.
     ///
     /// <para>Getrennt von <see cref="Load"/>, weil hier vierzig
@@ -619,6 +683,8 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         RefreshDevices();
         RefreshCodecs(s.Codecs);
         RefreshAccounts(_sip.Accounts);
+
+        _bekannterStand = s;
     }
 
     /// <summary>
@@ -1197,7 +1263,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
                 .Where(a => a.Identity != account.Identity && a.Identity != renamedFrom)
                 .ToList();
             accounts.Add(account);
-            _settings.Save(s with { Accounts = accounts });
+            SaveOwn(s with { Accounts = accounts });
 
             IsRegistering = true;
             Message = $"Konto eingerichtet. Anmeldung bei {account.Domain} läuft …";
@@ -1282,7 +1348,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         // Absturz machen — der Befehl läuft aus einem async void.
         try
         {
-            _settings.Save(s with
+            SaveOwn(s with
             {
                 Accounts = s.Accounts.Where(a => a.Identity != account.Identity).ToList(),
             });
@@ -1485,7 +1551,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         try
         {
             var restart = SettingsApplier.RequiresRestart(s, updated);
-            _settings.Save(updated);
+            SaveOwn(updated);
 
             // Der Neustarthinweis bleibt stehen, sobald er einmal gilt: er
             // nennt genau die Werte, die nicht im laufenden Betrieb

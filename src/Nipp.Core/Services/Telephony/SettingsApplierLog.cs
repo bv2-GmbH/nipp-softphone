@@ -116,4 +116,20 @@ internal static partial class SettingsApplierLog
             + "Erwartet wird Assets/Sounds/nipp-callwaiting.wav im Ausgabeverzeichnis "
             + "(erzeugt von tools/Build-Sounds.py).")]
     public static partial void CallWaitingToneMissing(ILogger logger);
+
+    [LoggerMessage(EventId = 2619, Level = LogLevel.Information,
+        Message = "Echounterdrueckung: {Echo}, Rauschunterdrueckung: {Noise}, "
+            + "automatische Aussteuerung: {Agc}")]
+    public static partial void AudioProcessing(ILogger logger, string echo, string noise, string agc);
+
+    // Gemessen am 04.12.2026: jedes Uebertragen riss den Transport ab
+    // («Listening point destroying»). Diese beiden Zeilen sagen, ob der
+    // Netzteil dabei war.
+    [LoggerMessage(EventId = 2620, Level = LogLevel.Debug,
+        Message = "Netz, Zertifikate und NAT unveraendert — nicht erneut uebertragen")]
+    public static partial void NetworkSkipped(ILogger logger);
+
+    [LoggerMessage(EventId = 2621, Level = LogLevel.Information,
+        Message = "Netzteil auf den Core uebertragen: {Parts}")]
+    public static partial void NetworkApplied(ILogger logger, string parts);
 }

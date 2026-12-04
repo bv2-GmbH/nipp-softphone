@@ -13,6 +13,14 @@
         .\tools\Zeige-Gespraeche.ps1
         .\tools\Zeige-Gespraeche.ps1 -Tage 7
         .\tools\Zeige-Gespraeche.ps1 -NurAuffaellige
+
+    Verwuerfe je Minute vergleichen nur Gespraeche mit gleicher Ausgaberate.
+    Gemessen vom 22.11. bis 04.12.2026: bei Ausgabe mit 48000 Hz und 2
+    Kanaelen 10,85 Verwuerfe je Minute (37 Gespraeche), bei 16000 Hz und 1
+    Kanal 0,03 (12 Gespraeche); hoerbar war keiner. Die Spalte AusHz nennt die
+    Rate, das Objektfeld Ausgabe den ganzen Text. «?» heisst: das Protokoll
+    nennt sie nicht — die Zeile ist aelter als dieses Feld, oder es stand
+    weder die initialized-Zeile (nur auf Debug) noch eine Keep-Warnung da.
 #>
 [CmdletBinding()]
 param(
@@ -122,6 +130,20 @@ $zeilen = foreach ($d in $dateien) {
         $hoerbar = $null
         if ($rest -match 'davon hoerbar (\d+)') { $hoerbar = [int]$Matches[1] }
 
+        # Seit dem 04.12.2026 traegt die Zeile «Ausgabe 48000 Hz/2 Kanaele» und
+        # «Eingabe …». $null aus demselben Grund wie oben: eine aeltere Zeile
+        # kennt das Feld nicht, und «nicht gemessen» ist nicht «unbekannt im
+        # Protokoll» — beides erscheint in der Tabelle als «?», im Objekt
+        # unterscheidet sich $null (alt) von '?' (neu, aber nicht ermittelbar).
+        # Das Muster beginnt mit «Ausgabe » samt Leerzeichen: «Ausgabepuffer
+        # voll» trifft es nicht.
+        $ausgabe = $null
+        if ($rest -match '(?<![\w-])Ausgabe ([^,]+)') { $ausgabe = $Matches[1].Trim() }
+        $eingabe = $null
+        if ($rest -match '(?<![\w-])Eingabe ([^,]+)') { $eingabe = $Matches[1].Trim() }
+        $ausHz = $null
+        if ($ausgabe -match '^(\d+) Hz') { $ausHz = [int]$Matches[1] }
+
         $mosMin = 0.0
         if ($rest -match 'MOS [\d.]+ \(min ([\d.]+)\)') { $mosMin = & $alsZahl $Matches[1] }
         $verlustMax = 0.0
@@ -137,6 +159,9 @@ $zeilen = foreach ($d in $dateien) {
             VerlustMax  = $verlustMax
             Codec       = Feld 'Codec' $rest
             Echo        = Feld 'Echo' $rest
+            Ausgabe     = $ausgabe
+            Eingabe     = $eingabe
+            AusHz       = $ausHz
             Verwuerfe   = $verwuerfe
             MaxVerwurf  = $maxVerwurf
             PufferVoll      = $pufferVoll
@@ -184,7 +209,9 @@ $zeilen | Format-Table -AutoSize -Property Zeit, Id, Dauer,
     @{ Name = 'ProMin'; Expression = { $_.ProMinute }; FormatString = '0.00' },
     @{ Name = 'MOSmin'; Expression = { $_.MosMin }; FormatString = '0.0' },
     @{ Name = 'Verlust%'; Expression = { $_.VerlustMax }; FormatString = '0.0' },
-    Codec, Echo, Verwuerfe,
+    Codec, Echo,
+    @{ Name = 'AusHz'; Expression = { if ($null -ne $_.AusHz) { $_.AusHz } else { '?' } } },
+    Verwuerfe,
     @{ Name = 'Hoerbar'; Expression = { if ($null -eq $_.Hoerbar) { '?' } else { $_.Hoerbar } } },
     @{ Name = 'MaxMs'; Expression = { $_.MaxVerwurf } },
     @{ Name = 'PufVoll'; Expression = { if ($null -eq $_.PufferVoll) { '?' } else { $_.PufferVoll } } },

@@ -11,6 +11,7 @@ using Microsoft.UI.Xaml.Media.Imaging;
 using Microsoft.UI.Xaml.Navigation;
 using Nipp.App.Controls;
 using Nipp.App.Diagnostics;
+using Nipp.App.Threading;
 using Nipp.App.Windows;
 using Nipp.Core.Diagnostics;
 using Nipp.Core.Services.Integrations.Catalog;
@@ -28,6 +29,7 @@ namespace Nipp.App.Views.Settings;
 public sealed partial class SettingsPage : Page
 {
     private readonly PolicyService _policy;
+    private readonly SettingsService _settingsService;
 
     public SettingsViewModel ViewModel { get; }
 
@@ -41,6 +43,7 @@ public sealed partial class SettingsPage : Page
         ViewModel = services.GetRequiredService<SettingsViewModel>();
         IntegrationViewModel = services.GetRequiredService<IntegrationSettingsViewModel>();
         _policy = services.GetRequiredService<PolicyService>();
+        _settingsService = services.GetRequiredService<SettingsService>();
 
         InitializeComponent();
 
@@ -359,6 +362,7 @@ public sealed partial class SettingsPage : Page
         ViewModel.PropertyChanged -= OnViewModelPropertyChanged;
         IntegrationViewModel.PropertyChanged -= OnIntegrationPropertyChanged;
         _policy.Changed -= OnPolicyChanged;
+        _settingsService.Changed -= OnSettingsServiceChanged;
         ActualThemeChanged -= OnActualThemeChanged;
 
         // FocusManager.LostFocus ist ein statisches, anwendungsweites
@@ -1512,6 +1516,29 @@ public sealed partial class SettingsPage : Page
     }
 
     /// <summary>
+    /// <c>SettingsService.Changed</c> kann auf einem fremden Thread feuern
+    /// (das Kontextmenü des Infobereich-Symbols) — das ViewModel wird deshalb
+    /// nur über <c>DispatcherQueue.Post</c> angefasst (L2).
+    /// </summary>
+    private void OnSettingsServiceChanged(object? sender, NippSettings settings) =>
+        DispatcherQueue.Post(
+            ((App)Application.Current).Services.GetRequiredService<ILogger<SettingsPage>>(),
+            "Einstellungen geaendert (SettingsPage)",
+            ReloadFromService);
+
+    private void ReloadFromService()
+    {
+        // Eigene Speichervorgänge erkennt das ViewModel selbst und lässt sie
+        // aus; nur ein fremder Stand wird eingelesen. Ein Feld, in dem gerade
+        // getippt wird, wird dabei überschrieben — selten, nur bei Änderung
+        // von aussen, und hingenommen.
+        if (ViewModel.ReloadIfChangedElsewhere())
+        {
+            SelectComboBoxes();
+        }
+    }
+
+    /// <summary>
     /// Beim Anzeigen: der Fokus auf die erste Gruppe.
     ///
     /// <para>Im <c>Loaded</c> und nicht im Konstruktor — dort steht der
@@ -1519,6 +1546,15 @@ public sealed partial class SettingsPage : Page
     /// </summary>
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
+        // Ändert eine andere Stelle Einstellungen (Infobereich-Menü,
+        // Gespräch, Provisionierung), muss das ViewModel nachladen — es ist
+        // ein Singleton und schriebe sonst beim nächsten Speichern seinen
+        // veralteten Stand zurück. Zuerst einmal nachsehen, ob sich seit dem
+        // letzten Laden etwas geändert hat, dann abonnieren.
+        ReloadFromService();
+        _settingsService.Changed -= OnSettingsServiceChanged;
+        _settingsService.Changed += OnSettingsServiceChanged;
+
         switch (_sprungziel)
         {
             // Der Fokus ins erste Pflichtfeld: wer „Konto einrichten" geklickt

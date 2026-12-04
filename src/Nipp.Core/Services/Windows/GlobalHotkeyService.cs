@@ -117,6 +117,7 @@ public sealed class GlobalHotkeyService : IDisposable
 
         var bisher = ActiveHotkey(rolle);
 
+        // Dasselbe Kuerzel, schon wirksam: nichts zu tun, nichts zu melden.
         if (string.Equals(hotkey, bisher, StringComparison.OrdinalIgnoreCase))
         {
             return bisher is not null;
@@ -141,13 +142,21 @@ public sealed class GlobalHotkeyService : IDisposable
 
         if (string.IsNullOrWhiteSpace(hotkey))
         {
-            WindowsIntegrationLog.HotkeyDisabled(_logger, was);
+            if (ErstesMal(rolle, string.Empty, "aus"))
+            {
+                WindowsIntegrationLog.HotkeyDisabled(_logger, was);
+            }
+
             return false;
         }
 
         if (!TryParse(hotkey, out var modifiers, out var key))
         {
-            WindowsIntegrationLog.HotkeyUnreadable(_logger, hotkey, was);
+            if (ErstesMal(rolle, hotkey, "unlesbar"))
+            {
+                WindowsIntegrationLog.HotkeyUnreadable(_logger, hotkey, was);
+            }
+
             return false;
         }
 
@@ -155,15 +164,69 @@ public sealed class GlobalHotkeyService : IDisposable
         {
             // Fast immer: eine andere Anwendung war schneller. Der Fehlercode
             // gehört in die Meldung, sonst rät der Benutzer.
+            //
+            // Der Versuch selbst ist billig, und das andere Programm kann
+            // inzwischen beendet sein — deshalb wird bei jedem Apply neu
+            // versucht. Die Warnung dagegen kommt einmal je Sitzung, Rolle
+            // und Kuerzel: gemessen standen in 14 Tagen 29 gleiche Zeilen im
+            // Protokoll, weil jedes Speichern der Einstellungen hier
+            // hereinlaeuft (App.OnSettingsChangedCore).
             var error = Marshal.GetLastWin32Error();
-            WindowsIntegrationLog.HotkeyTaken(_logger, hotkey, was, error);
+
+            if (ErstesMal(rolle, hotkey, "belegt"))
+            {
+                WindowsIntegrationLog.HotkeyTaken(_logger, hotkey, was, error);
+            }
+
             return false;
         }
 
         _registered[rolle] = hotkey;
         WindowsIntegrationLog.HotkeyRegistered(_logger, hotkey, was);
 
+        // Ein spaeterer Erfolg nach einer Warnung soll bei einer erneuten
+        // Belegung wieder warnen duerfen.
+        VergissMeldungen(rolle, hotkey);
+
         return true;
+    }
+
+    /// <summary>
+    /// Welche Meldungen (Rolle, Kuerzel, Art) in dieser Sitzung schon
+    /// protokolliert wurden. Der Dienst ist je Prozess einmal da; gesperrt
+    /// wird, weil Apply nicht auf einen bestimmten Thread festgelegt ist.
+    /// </summary>
+    private readonly HashSet<string> _gemeldet = new(StringComparer.OrdinalIgnoreCase);
+
+    private bool ErstesMal(HotkeyRole rolle, string hotkey, string art)
+    {
+        lock (_gemeldet)
+        {
+            return MeldungsSchluessel.ErstesMal(_gemeldet, rolle, hotkey, art);
+        }
+    }
+
+    private void VergissMeldungen(HotkeyRole rolle, string hotkey)
+    {
+        lock (_gemeldet)
+        {
+            _gemeldet.Remove(MeldungsSchluessel.Bilde(rolle, hotkey, "belegt"));
+            _gemeldet.Remove(MeldungsSchluessel.Bilde(rolle, string.Empty, "aus"));
+        }
+    }
+
+    /// <summary>
+    /// Die Entscheidung «schon gemeldet?» als reine Funktion, damit sie ohne
+    /// Win32 pruefbar ist.
+    /// </summary>
+    public static class MeldungsSchluessel
+    {
+        public static string Bilde(HotkeyRole rolle, string hotkey, string art) =>
+            ((int)rolle).ToString(CultureInfo.InvariantCulture) + "|" + hotkey.Trim() + "|" + art;
+
+        /// <summary><c>true</c> genau beim ersten Mal je Rolle, Kuerzel und Art.</summary>
+        public static bool ErstesMal(HashSet<string> gemeldet, HotkeyRole rolle, string hotkey, string art) =>
+            gemeldet.Add(Bilde(rolle, hotkey, art));
     }
 
     /// <summary>

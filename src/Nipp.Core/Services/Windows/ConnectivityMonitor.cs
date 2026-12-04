@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Microsoft.Extensions.Logging;
 using Microsoft.Win32;
 using Nipp.Core.Services.Telephony;
@@ -259,6 +260,8 @@ public sealed class ConnectivityMonitor : IDisposable
     {
         try
         {
+            var geplant = Stopwatch.GetTimestamp();
+
             if (!immediate)
             {
                 await Task.Delay(_debounceDelay, cancellationToken).ConfigureAwait(false);
@@ -272,6 +275,13 @@ public sealed class ConnectivityMonitor : IDisposable
                 // Semaphor koennen Sekunden vergangen sein.
                 cancellationToken.ThrowIfCancellationRequested();
 
+                // Nur Messung, kein Verhalten: am 25.11. und 02.12.2026 kam die
+                // Meldung 4,6 s nach dem Ereignis statt nach 2 s, ohne dass
+                // der Monitor einen zweiten Wechsel sah. Wo die Zeit bleibt
+                // (Delay, Semaphor oder UI-Thread), steht hiermit beim
+                // naechsten Mal im Protokoll.
+                ConnectivityLog.DebounceElapsed(
+                    _logger, (long)Stopwatch.GetElapsedTime(geplant).TotalMilliseconds);
                 // Der springende Punkt. Fuer Standby gilt der uebergebene Wert
                 // (das System sagt uns dort etwas, was keine Abfrage weiss),
                 // sonst zaehlt die Lage jetzt.
@@ -326,12 +336,16 @@ public sealed class ConnectivityMonitor : IDisposable
         }
 
         var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var gepostet = Stopwatch.GetTimestamp();
 
         context.Post(
             _ =>
             {
                 try
                 {
+                    ConnectivityLog.UiThreadReached(
+                        _logger, (long)Stopwatch.GetElapsedTime(gepostet).TotalMilliseconds);
+
                     _sip.SetNetworkReachableAsync(reachable, cancellationToken)
                         .GetAwaiter()
                         .GetResult();
@@ -474,6 +488,14 @@ internal static partial class ConnectivityLog
         Message = "Netzwechsel ohne Wirkung — Erreichbarkeit und lokale Adressen "
             + "sind unveraendert (erreichbar={Reachable}). Nicht an das SDK gemeldet")]
     public static partial void ReachabilityUnchanged(ILogger logger, bool reachable);
+
+    [LoggerMessage(EventId = 2207, Level = LogLevel.Debug,
+        Message = "Netzmeldung: {ElapsedMs} ms seit der Planung bis zur Freigabe (Entprellung plus Semaphor)")]
+    public static partial void DebounceElapsed(ILogger logger, long elapsedMs);
+
+    [LoggerMessage(EventId = 2208, Level = LogLevel.Debug,
+        Message = "Netzmeldung: {ElapsedMs} ms vom Einreihen bis der UI-Thread sie aufgenommen hat")]
+    public static partial void UiThreadReached(ILogger logger, long elapsedMs);
 
     [LoggerMessage(EventId = 2203, Level = LogLevel.Information,
         Message = "System geht in den Standby")]
