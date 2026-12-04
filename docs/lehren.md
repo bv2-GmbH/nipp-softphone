@@ -160,6 +160,57 @@ niemandem.
   Klingelton und Kontoanmeldung, liegt es davor. Suchen und Schreiben am
   Headset laufen jetzt auf eigenen Threads.
 
+#### Aus `CLAUDE.md` hierher, 04.12.2026 — Telefonie
+
+- **Eine Ausnahme kommt nie in den nativen Rahmen zurück — und das Muster kann
+  verdreht sein** (ADR-053, 22.09.2026). Die Callbacks des SDK kommen über einen
+  Reverse-P/Invoke-Rahmen; der `try` in `SipPumpHost.OnTick` liegt **ausserhalb**
+  davon. Deshalb drei Stellen (`CallbackGuard.Run`, `SipService.Sdk(…)`,
+  `GuardAsync`), die `ExceptionBoundaryTests` erzwingt. Eine **vierte** wurde am
+  22.09.2026 belegt: der Zugriff auf die Anrufliste (`CallHistoryStore.Guarded`).
+  Dort war das Muster verdreht — die private `…Core`-Methode trug den Schutz und
+  rief sich selbst, der öffentliche Weg lief ungeschützt —, und ein Klick auf
+  einen verpassten Anruf bei schreibgeschützter `history.db` beendete nipp mit
+  `0xc000027b`. **Ein Schutz, der an einer toten Methode hängt, sieht aus wie
+  ein funktionierender:** der Compiler warnt nicht, und jeder Test auf einer
+  heilen Datei bleibt grün. Öffentlich ist die Methode mit dem
+  `Guarded`-Aufruf, privat die mit dem Körper; `Query` machte es seit jeher vor.
+- **Was ein Dienst zu sehen bekommt, darf nicht an der Erzeugungsreihenfolge
+  hängen** (24.09.2026, gemessen). `BlfService` und `ShellViewModel` hingen
+  beide an `SettingsService.Changed`; der Dienst lief zuerst und zählte einen
+  `ContactStore`, den erst das ViewModel über `ReloadTeam()` aktualisiert. Wer
+  zuerst lief, entschied der Container — **und das stand nirgends geschrieben**.
+  Folge: eine geänderte SIP-Adresse bekam ihr Lampen-Abo erst beim übernächsten
+  Ereignis. Behoben über `ContactStore.TeamReloaded`: das Ereignis meldet nicht,
+  dass jemand gespeichert hat, sondern dass die Daten stehen.
+- **Ein Konto, das niemand mehr kannte, lief vierzehn Tage weiter** (L1, T335,
+  seit 0.9.16). Das SDK führt seine **eigene** Kontenliste in
+  `%APPDATA%\nipp\linphonerc` und schreibt sie selbst fort; nipp glich bis dahin
+  nur in eine Richtung ab. Ein Testkonto erzeugte so **211 Fehlerzeilen und 132
+  Registrierungsversuche**, und `RemoveAccountAsync` war die ganze Zeit da und
+  richtig — sie wurde nur von der Einstellungsseite gerufen. Abgeglichen wird
+  am Start, nach dem ersten vollständigen Anwenden, **nicht an
+  `SettingsService.Changed`**: ein Konto, dessen Eintrag noch nicht geschrieben
+  ist, darf nicht weggeräumt werden. Jede Entfernung steht auf `Information`:
+  eine Anmeldung, die still verschwindet, ist die Sorte Stille, die dieses
+  Projekt zweimal bezahlt hat.
+- **Anmeldelücken sind Augenblicke, nicht Minuten** (30.10.2026,
+  `tools\Zeige-Anmeldeluecken.ps1`). Über vierzehn Tage 197 Lücken, 726
+  Minuten, **Median 0,08 Sekunden** — die Salven aus L5 kosten Augenblicke, die
+  Entprellung bleibt bei zwei Sekunden. Die wenigen langen Lücken sehen nach
+  ausgeschaltetem Rechner aus; **gemessen ist das nicht**. Eine am Anfang oder
+  Ende einer Datei offene Lücke bekommt keine erfundene Zahl, sondern steht
+  als «mindestens» daneben. (Ausführlicher: `docs/stand.md`.)
+- **Jedes Speichern baute die SIP-Kanäle ab** (ADR-086, 04.12.2026). Am
+  04.12.2026 folgte auf 21 von 21 Speichervorgängen innerhalb einer Millisekunde
+  `Listening point destroying [2] channels`, die Anmeldung ging auf «InProgress»
+  (`Register refresher [503] reason [io error]`), alle zwölf BLF-Abos wurden
+  neu aufgebaut — auch für den Echo-Schalter oder die Codec-Reihenfolge.
+  Dieselbe Familie wie ADR-060: eine Meldung an ein System, das darauf handelt,
+  ist ein Auftrag. Welcher Setter der Auslöser ist, ist **nicht gemessen**
+  (Kandidaten: DSCP, IPv6, Keep-Alive, Zertifikate, NAT-Richtlinie); deshalb
+  gilt die Bremse `NetworkApplyGate` für alle.
+
 ### Audio, Töne und Geräte
 
 - **Die Klänge des SDK liegen tiefer, als der Name sagt:**
@@ -274,6 +325,93 @@ niemandem.
   Beschreibung in den Einstellungen, worauf der Schalter wirkt — dieselbe
   Antwort, die ADR-006 Punkt 2 der Echounterdrückung gegeben hat.
 
+#### Aus `CLAUDE.md` hierher, 04.12.2026 — Audio
+
+- **Die Kalibrierung kennt drei Antworten, nicht zwei** (ADR-078). Neben «Echo
+  gemessen» und «gescheitert» gibt es **`DoneNoEcho`**: durchgelaufen, kein Echo
+  gefunden. Das ist eine nützliche Auskunft und war **vier Wochen lang als
+  Fehlschlag getarnt**, weil der alte Code `EchoCancellationCalibration` pollte
+  und nur Werte über null als Ergebnis nahm — `DoneNoEcho` legt dort eine Null
+  ab. Gelesen wird jetzt das Ereignis `OnEcCalibrationResult`, übersetzt in
+  `EchoKalibrierung` (kein SDK-Enum nach aussen, ADR-074).
+- **Die Echounterdrückung ist hier AUS — und sprang mehrfach unbemerkt an.**
+  Auf dieser Maschine lautet die Antwort der Kalibrierung «kein Echo». Vom
+  04. bis 30.11.2026 stand sie unbemerkt wieder auf «an» (Ursache unbelegt),
+  zuletzt bis 04.12.2026 (am 30.11. alle Gespräche «Echo an», am 04.12. um
+  14:44 aus, ab 15:10:57 wieder an; Dominic hat sie danach wieder
+  ausgeschaltet). Sie verschlechterte nach einem Halten hörbar das Gespräch und
+  kostete messbar: **10,2 Verwürfe je Gesprächsminute gegen 0,15 bis 1,78
+  ohne sie**, dazu 124 Mal `Not enough ref samples, using zeroes`, hörbar als
+  «Rauschen und leichte Verzerrung gegen Ende». **Belegen liess sich der
+  Auslöser nicht**, weil das Protokoll beim Speichern nur den Dateinamen nannte
+  und der Applier den Echo-Zustand gar nicht. Seit 0.9.21 (ADR-086) schreibt
+  `SettingsService` auf `Information`, **welche Felder** sich geändert haben
+  (`Einstellungen geaendert (Save): Audio.EchoCancellation`, Weg `Save`,
+  `SaveFromProfile` oder `SaveViewState`, nie Werte), und der Applier bei jedem
+  Anwenden Echo-, Rausch- und AGC-Zustand. **Vor jeder Aussage:** zuerst diese
+  Zeile, dann `settings.json`, dann die Spalte `Echo` im Bericht. Die
+  Einstellung ist eine Entscheidung je Arbeitsplatz; §9.4 führt «ein» als
+  Standard für den unbekannten Fall.
+- **Welcher Echo-Canceller gilt, steht an einer Stelle — und die Acht war
+  keine Eigenschaft der Echounterdrückung** (ADR-076). Die Grenze stand als
+  Literal im Dienst — `clockRate > 8000` —, war die Grenze von `MSWebRTCAEC`,
+  sah aber aus wie eine Eigenschaft der Echounterdrückung überhaupt. Wer Echo
+  hat, bekommt seit ADR-076 einen Filter, der bei 8 kHz greift, statt eines,
+  der sich abschaltet. Der **Preis** steht als Test da: 48 kHz deckt Speex
+  nicht ab.
+- **Der Anklopfton spielte in den Audioweg des laufenden Gesprächs**
+  (ADR-081, gemessen 23.10.2026, seit 0.9.16). Der `ToneManager` des SDK spielte
+  ihn mit `amplitude=1.000000` alle zwei Sekunden **unbegrenzt** und
+  `using audio from current call` — nipp hatte das nie entschieden, es war
+  unverändertes SDK-Verhalten, und es machte ein Kundengespräch unbrauchbar.
+  Jetzt spielt `Core.SetTone(ToneID.CallWaiting, …)` eine eigene Datei aus
+  `tools\Build-Sounds.py` (`NippSounds.CallWaiting`,
+  `SettingsApplier.ApplyCallWaiting`). **Fehlt die Datei, wird `SetTone` nicht
+  gerufen** — ein stiller Rückfall auf das abgestellte Verhalten wäre die
+  unangenehme Sorte; stattdessen steht eine Protokollzeile da. **Ausdrücklich
+  nicht gewählt: `CallToneIndicationsEnabled = false`** — das nähme Besetztton
+  und den Ton bei abgerissener Verbindung mit. **Gehört am 02.11.2026** (T341):
+  die Gegenseite bleibt verständlich, der wartende Anruf fällt trotzdem auf.
+  **Ungemessen bleibt**, ob das SDK eine eigene Datei wiederholt.
+- **Der Gesprächsbericht** (ADR-077, `GespraechsBericht`): eine Zeile am Ende
+  jedes Gesprächs auf `Information`, **unabhängig von der Protokollstufe** — Debug
+  kostet rund 20 MB am Tag und wäre im Alltag aus, also genau dann, wenn die
+  Probleme auftreten. (Stand 04.12.2026: auf dem Arbeitsplatz steht
+  `Logging: Debug`, 15–23 MB je Tag; ob die Stufe `Information` für `Hoerbar`
+  reicht, ist ungemessen — ADR-086, deshalb bleibt Debug.) **Bei einer Meldung
+  über Sprachqualität zuerst `.\tools\Zeige-Gespraeche.ps1`**, nicht ins
+  Rohprotokoll: die Zahlen von Hand aus Zeitfenstern zusammenzusuchen hat am
+  08.10.2026 eine Stunde gekostet. **Verglichen werden Verwürfe je Minute**,
+  nie die absolute Zahl — ein langes Gespräch sammelt mehr.
+- **Ein Verwurf ist keine hörbare Störung** (ADR-080, 12.10.2026). Die
+  Flusskontrolle läuft auf `strategy=soft` und sucht sich eine leise Stelle; an
+  einem Tag mit 45 Verwürfen hat sie **45-mal** eine gefunden. Was sie nicht
+  konnte, sagt sie selbst, und **das** steht als Spalte `Hoerbar` im Bericht.
+  `ProMinute` vergleicht Gespräche miteinander und misst nicht Hörbarkeit; der
+  frühere Satz «1,4/Min ist hörbar gestört» war eine Annahme und ist gestrichen —
+  am 02.11.2026 stand `Hoerbar` auch bei 4,59 je Minute auf null. Ein `?` in
+  einer Spalte heisst: das Protokoll ist älter als die Messung.
+- **Verwürfe hängen am Ausgabegerät** (ADR-086, 04.12.2026; 22.11. bis 04.12.,
+  67 Gespräche). 48 kHz/2 Kanäle: 37 Gespräche, **10,85 je Minute** (fast genau
+  einer alle fünf Sekunden); 16 kHz/1 Kanal: 0,03; Jabra mit 16 kHz: 1,46. Hörbar
+  war keiner (`Hoerbar 0`). Der Bericht trägt deshalb `Ausgabe N Hz/K Kanaele`
+  und `Eingabe …` (`SdkAudioFormat`, aus `output initialized` oder der Warnung
+  `Keep N Hz`, sonst `?`), `Zeige-Gespraeche.ps1` die Spalte `AusHz`.
+  **Verwürfe je Minute vergleichen nur Gespräche mit gleicher Ausgaberate.**
+  Keine neunte Störungsart — die Rate ist eine Eigenschaft, keine Störung.
+- **Die Störungszählung liest SDK-Protokolltexte im Wortlaut** (ADR-077,
+  `SdkStoerung`) — kein Umweg, sondern der einzige Weg: Verwürfe,
+  Ticker-Verspätungen, Pufferfehler, volle Ausgabepuffer und die
+  Selbstabschaltung des Echo-Cancellers meldet das SDK **ausschliesslich** über
+  das Protokoll. **Es sind acht Arten, und jede neue bekommt eine eigene Art und
+  eine eigene Spalte** — wer zwei zusammenzählt, kann sie nie wieder trennen.
+  Was `AusgabepufferVoll`, `TickerAufwachenSpaet` und `FlusspufferVerwurf` (der
+  Puffer im Echo-Canceller) bedeuten, ist offen (L4). **Eine Zeile, die die
+  Zählung nicht kennt, sieht im Bericht aus wie ein gutes Gespräch** — bei einem
+  SDK-Wechsel, und am 30.11.2026 auch ohne: alle Gespräche meldeten «Verwuerfe
+  0», im Protokoll standen elf Echo-Canceller-Verwürfe. **Wer einem Bericht mit
+  null nicht traut, zählt im Rohprotokoll nach** (T338 hat es am 02.11.2026
+  vorgemacht). `SdkStoerungTests` hält zwölf Zeilen im Wortlaut fest.
 ### WinUI und XAML
 
 - **Ein Dienst, der auf das Netz wartet, meldet danach vom falschen
@@ -403,6 +541,145 @@ niemandem.
 - **`AppWindow` rechnet in physischen Pixeln**, XAML in logischen.
   `WindowPlacement` multipliziert mit `GetDpiForWindow/96`; ohne das ist ein
   400er-Fenster bei 150 % nur 267 logische Pixel breit.
+
+#### Aus `CLAUDE.md` hierher, 04.12.2026 — WinUI
+
+- **Auf der Einstellungsseite gibt es keinen «Speichern»-Knopf** (ADR-045), und
+  das hat drei Fallen gehabt. **`LostFocus` und nicht `LosingFocus`** (Befund
+  A1-7): das zweite läuft, während der Fokus noch wechselt — `TextBox` und
+  `NumberBox` übertragen ihren Inhalt aber erst mit `LostFocus` in die Bindung.
+  Vom 17. bis 21.09.2026 las `ApplyEdits` dort den alten Stand und schrieb ihn
+  zurück; neun Felder kamen **gar nicht** an. **Eine Eigenschaft ohne
+  öffentlichen Setter speichert gar nicht** (A1-22, 23.09.2026): `RefreshAccounts`
+  meldet nach jedem Kontoereignis drei berechnete Werte, und weil sie in keiner
+  Liste standen, schrieb nipp an einem Tag mit wackelnder Anmeldung **727-mal**
+  die Einstellungen und **787-mal** die verschlüsselte Datei mit den
+  Zugangsdaten. `OhneSetter` liest das aus dem Typ und wird nicht von Hand
+  geführt (anders als `NurAnzeige` für Eigenschaften *mit* Setter, die nichts
+  einstellen; `ErstBeimVerlassen` für Freitextfelder) — **eine Sperrliste und
+  keine Erlaubnisliste**, damit ein Vergessen eine überflüssige
+  Schreiboperation kostet und keinen stillen Datenverlust. Und: für die neun
+  Felder der Sperrliste ist `ApplyEdits` der **einzige** Weg auf die Platte;
+  ein kaputter einziger Weg sieht aus wie ein funktionierender, und die zwei
+  Reflexionstests halten die Listen vollständig, prüfen aber nicht, dass ein
+  Wert ankommt. **Wer hier etwas ändert, misst am laufenden Programm nach.**
+- **Die Einstellungsseite muss fremde Änderungen nachladen** (ADR-086,
+  04.12.2026). Das Einstellungs-ViewModel ist ein Singleton, las die
+  Einstellungen nur beim Start und schrieb beim Speichern alle Felder aus seinem
+  eigenen Stand — eine Änderung von anderswo (Audiogerät im Infobereich, im
+  Gespräch) wurde vermutlich zurückgeschrieben (am Programm nicht gemessen, im
+  Test nachgestellt). Jetzt `SettingsViewModel.ReloadIfChangedElsewhere`, beim
+  Anzeigen und bei `SettingsService.Changed`, über `DispatcherQueue.Post`;
+  eigene Speichervorgänge erkennt das ViewModel am Stand und lässt sie aus.
+- **Ein Dienstereignis erreicht die Oberfläche über genau eine Stelle** (L2,
+  T336, seit 0.9.16; `Nipp.App/Threading/UiDispatch.cs`). **Gemessen,
+  `crash.txt` vom 20.10.2026:** `COMException 0x80070580 — Unzulässiges Fenster.
+  Es gehört zu einem anderen Thread.` Das Kontextmenü des Infobereich-Symbols
+  läuft im Nachrichtenfenster von `H.NotifyIcon`, **nicht** im UI-Thread; wer
+  dort das Audiogerät umstellt, schreibt die Einstellungen,
+  `SettingsService.Changed` feuert auf diesem fremden Thread, und der nächste
+  Zugriff auf das `AppWindow` beendete nipp. Zwölf Empfänger laufen jetzt über
+  diese Stelle. **Die Regel ist der Thread, nicht die Zeile** — wer einen neuen
+  Empfänger anlegt, führt ihn ebenso, statt den einen Zugriff abzusichern; sonst
+  steht in vier Wochen der nächste daneben. **Nicht erfasst und bewusst
+  offen:** die Menüklicks im `TrayIconHost`, die selbst ins SDK oder in die
+  Einstellungen rufen — dieselbe Wurzel, aber kein Empfänger; eine Korrektur
+  müsste das ganze Kontextmenü auf den UI-Thread verlegen.
+- **Wer auf einen Zustand wartet, hängt sich an das Ereignis, nicht an den
+  nächsten Tick** (A1-6 und A1-10). Ein `DispatcherQueue.TryEnqueue` ist eine
+  Wette darauf, dass ein Durchlauf reicht; beim Inhalt eines nie aufgeklappten
+  `Expander` reichte er nicht, und das Schloss eines gesperrten Feldes fehlte
+  beim ersten Aufklappen. Richtig ist das `Loaded` des Inhalts. **Dasselbe für
+  den Fokus:** wer eine Ansicht neu baut, unter der der Fokus lag, setzt ihn
+  danach selbst — sonst vergibt WinUI ihn weiter, und im Karten-Designer landete
+  er im Vorschau-Textfeld, wo die `TextBox` das eigene Strg+Z hat.
+- **Eine Farbe aus `Resource(...)` ist eine Momentaufnahme des Themas** (A1-11).
+  Der Helfer löst **einmal** auf und liefert einen festen `SolidColorBrush`;
+  beim Themenwechsel bleibt er stehen. Im Karten-Designer stand deshalb schwarze
+  Schrift auf dunkelblauem Grund, nachdem das Fenster dunkel gebaut und danach
+  auf hell gestellt worden war. **Erben oder binden, nicht setzen** — auf einer
+  Akzentfläche den Vordergrund gar nicht angeben, dann führt ihn der Knopfstil
+  dem Thema nach.
+- **Wo der Fokus liegt, sagt nicht, womit gedrückt wurde** (ADR-044 Nachtrag,
+  21.09.2026, A1-12). **Windows setzt den Fokus beim Mausklick auf den Knopf,
+  bevor `Click` feuert** — die Abfrage «liegt der Fokus schon hier?» ist danach
+  für Maus und Tastatur gleich wahr. Die Wähltastatur hing daran und verlor nach
+  jedem Mausklick die nächste getippte Ziffer. Wer die Herkunft braucht, fragt
+  `Button.FocusState` (`Keyboard` gegen `Pointer`) an der Taste selbst, die
+  einzige Stelle, die es noch weiss; sie gibt es als `KeypadPress` weiter.
+- **Eine Zustandsfarbe eines Bedienelements entsteht im Inhalt, nicht über
+  WinUI-Ressourcenschlüssel** (ADR-067). Sechs überschriebene Schlüssel in
+  `Button.Resources` — der dokumentierte Weg für Lightweight-Styling — haben
+  nipp **siebenmal beim blossen Überfahren des Auflegen-Knopfes beendet**:
+  `0xc000027b` in `combase.dll`, ohne verwaltete Ausnahme, ohne `crash.txt`,
+  ohne eine Zeile im Protokoll. Flach, als Verweis und in `ThemeDictionaries` —
+  alle drei Formen stürzten ab. Der Knopf ist jetzt durchsichtig, die Farbe
+  trägt ein Rahmen darin, die Rückmeldung macht dessen Deckkraft. **Ein Absturz
+  ohne `crash.txt` ist der Hinweis auf einen WinRT-Rahmen** — gesucht wird er im
+  Ereignisprotokoll (Modulname und Ausnahmecode), nicht im eigenen.
+- **Ein Statuston färbt Schrift und Rand, nie die Fläche** (ADR-044). Als
+  Fläche erbt der Text seine Farbe vom Thema und stand im Dunkeln fast weiss auf
+  `#FCE100` — rund 1,4:1. Als Vordergrund sind dieselben Pinsel in beiden Themen
+  geprüft. **Dasselbe für jede Akzentfläche mit Text**, auch für die
+  Auswahlfarbe einer Liste. Am 17.09.2026 an den Pixeln gemessen (A1-11): auf
+  einer ausgewählten Zeile des Karten-Designers schaltet die Beschriftung
+  korrekt um (10,47:1 dunkel, 5,67:1 hell), **die Zeile darunter nicht** — sie
+  behält ihre Sekundärfarbe und steht bei **1,16:1**, in beiden Themen. Ein
+  zweiter Text auf einer Auswahlfläche bekommt einen eigenen Pinsel, der
+  mitschaltet.
+- **Der Detailbereich der Kontakte steht an einer Stelle** — seit ADR-048 in der
+  Zeile, für alle drei Listen gleich. Der Ort hat dreimal gewechselt (ADR-041
+  unten, ADR-042 in der Zeile nur fürs Team, ADR-046 wieder unten); was jedes
+  Mal zählte, war **nicht der Ort, sondern dass es einer ist**. Wer ihn wieder
+  nur für eine Liste anders macht, baut die Ungleichheit neu auf. Der
+  Leistungseinwand aus ADR-042 hängt an `x:Load`: ohne das steht der Detailteil
+  in **jeder** der 137 Outlook-Zeilen im Baum.
+- **Die Schwelle 960 gilt für die Seite, nicht für das Fenster** (ADR-047,
+  §23; Hysterese 40, `ShellViewModel.ApplyWidth`). Am 13.09.2026 gemessen
+  kippt es ins breite Layout erst zwischen **974 und 980** Fensterbreite und
+  zurück zwischen **935 und 930** — rund 15 bis 20 logische Pixel Unterschied.
+  Wer zum Prüfen das Fenster auf 960 zieht, sieht das schmale Layout und
+  meldet einen Fehlschlag, der keiner ist. Die Seite meldet nur ihre Breite
+  und zeichnet, was folgt; ein `AdaptiveTrigger` stünde daneben und könnte die
+  Sektionsregel («Nebenstellen links nur im schmalen Layout») nicht mitrechnen,
+  ohne sie ein zweites Mal auszuschreiben. **Die Deckelung aus ADR-046 ist seit
+  ADR-052 weg:** der Inhalt füllt das Fenster, breit ist die linke Spalte
+  **fest** 480 statt gedeckelt. `ApplyLayout` zeichnet nur, `ApplyWidth`
+  entscheidet.
+- **Wo ein laufendes Gespräch steht** (`ShellPage.ApplyCallView`, aus `IsWide`
+  und `HasActiveCall`). Breit steht das Gespräch in der linken Spalte (der
+  `CallFrame` nimmt dieselbe `ActiveCallPage` auf, kein zweites XAML), rechts
+  bleiben die Nebenstellen mit ihren Lampen anklickbar; schmal navigiert
+  `MainWindow` wie bisher auf die ganze Seite. **`MainWindow` liest das Layout,
+  es entscheidet es nicht** (`IstBreit()` fragt `ShellViewModel`) — sonst stünde
+  die Schwelle aus ADR-047 ein zweites Mal da. Wird das Fenster **während** eines
+  Gesprächs schmal, navigiert `ApplyCallView` selbst: diesen Wechsel merkt sonst
+  niemand, denn `MainWindow` navigiert nur bei Beginn und Ende. **Zwei Dinge
+  bleiben stehen, und beide mit Grund:** die Meldungszeile (`MessagePanel`) —
+  wer im Gespräch eine dritte Nebenstelle anklickt, bekommt die Ablehnung aus
+  §8.2, und ohne diese Ausnahme passierte scheinbar nichts —, und der Hinweis
+  auf ein gewechseltes Audiogerät, der im Gespräch wichtiger ist als sonst. Die
+  übrige linke Spalte wird über die Spalte ausgeblendet und nicht über eine
+  Namensliste, damit ein später hinzugefügtes Element nicht vergessen wird.
+- **Der Ziehvorgang gehört uns, nicht WinUI** (ADR-065, ADR-066). Der eingebaute
+  Weg ist keiner — gemessen: mit gruppierter `CollectionViewSource` endet jeder
+  Drop mit `None`, im Kachelraster startet gar kein Zug. Die Zeigerereignisse
+  hängen über `AddHandler(…, handledEventsToo: true)` an der Liste, weil das
+  `ListViewItem` den Druck als behandelt markiert. **`AllowDrop` steht an
+  `TeamList` und `TeamTiles`, nicht an der Zeile** — zwischen den Zeilen lag
+  totes Gebiet, und ein Zug, der dort endete, ging stumm verloren (gemessen:
+  *letztes Ziel Zeile, vor 703 ms*). **Ein Vorschauschritt braucht eine
+  Zeigerbewegung** (`VorschauSchwelle`) — ohne sie zittert es an der
+  Gruppengrenze, weil das Layout unter dem stehenden Zeiger wandert. Was
+  gezogen wird, zeigt `ContactRow.DragOpacity` — an der Zeile gebunden, nie am
+  Container gesetzt: die Listen virtualisieren. Wer neben der Vorschau eine
+  zweite Rechnung fürs Zeichnen baut, baut die Doppelwahrheit wieder auf.
+- **Der Name des Infobereich-Symbols ist der erste ToolTip nach `Create()`**
+  (A1-2). Windows hält ihn als Anzeigenamen fest und stellt ihn jedem späteren
+  ToolTip voran — der vorgelesene Name ist «erster Text» + «aktueller Text».
+  Deshalb trägt der Text beim Anlegen den Namen («nipp») und wird nicht
+  überschrieben, während `UpdateToolTip` nur den Zustand führt. Mit «nipp — …»
+  an beiden Stellen las eine Sprachausgabe «nipp nipp — angemeldet».
 
 ### Windows-Integration: Infobereich, HID, Symbole
 
@@ -572,6 +849,53 @@ niemandem.
   bei der Suche: zuerst prüfen, **wie** gestartet wurde. Rezepte in
   `docs/packaging.md`.
 
+#### Aus `CLAUDE.md` hierher, 04.12.2026 — Windows-Integration
+
+- **nipp teilt das HID-Call-Control-Interface mit anderen Programmen — auch der
+  Bericht, der aufräumt, ist ein Eingriff** (`HeadsetSignalGate.Erlaubt`,
+  ADR-028 Nachtrag 4, ADR-068). Am 14.09.2026 war es der **Abschlussbericht beim
+  Ablehnen**, der ein Teams-Meeting beendete, nicht der Ring. Verschwiegene
+  Berichte werden auch nicht zurückgenommen — daran hängt `jeGemeldet`.
+- **Ob ein anderes Programm das Gerät hält, sagt die Audio-Sitzung, nicht der
+  Gabelzustand** (ADR-068). `HookWatch.Fremdbelegung` erkennt nur einen fremden
+  **Anruf**; in einem Teams-**Meeting** meldet das Jabra durchgehend
+  «aufgelegt». `AudioSessionWatch` fragt stattdessen, ob ein fremder Prozess
+  eine aktive Sitzung hält — **im Zweifel frei**, denn ein Fehler an der
+  Audio-Schnittstelle darf kein Headset ohne Lampen bedeuten. **Das eigene
+  Gespräch schlägt die Fremdbelegung:** wer annimmt, hat entschieden; ein
+  klingelnder Anruf ist noch keine Entscheidung.
+- **Ein anklopfender Anruf beeinträchtigt das laufende Gespräch nicht**
+  (ADR-084, 30.11.2026, auf Dominics Wunsch «ich möchte immer am ersten Call
+  bleiben»): weder Headset-Taste noch globales Kürzel noch automatische Annahme
+  halten den ersten Anrufer. Das tut nur ein ausdrücklicher Druck auf «Annehmen
+  und halten» oder «Makeln». (Anlass und Chronologie: `docs/stand.md`, 30.11.2026.)
+- **Die Log-Klasse der Windows-Integration heisst `WindowsIntegrationLog`**
+  (`WindowsIntegration.cs` und `GlobalHotkeyService.cs` teilen sie sich), **nicht
+  `IntegrationLog`** — dieser Name gehört zur Integrationsplattform, deren sechs
+  Log-Klassen in `Integrations/IntegrationLogs.cs` liegen (`CallerContextLog`,
+  `CardLog`, `CardDesignerLog`, `CatalogLog`, `ConnectorLog`,
+  `ContactSearchLog`). Eine Klasse `IntegrationLog` gibt es nicht; hier stand es
+  vier Wochen lang so, als gäbe es sie (nachgesehen am 08.10.2026).
+- **Der Startanlass hat zwei Haken, und einer allein genügt nicht.**
+  `OnFirstRun` feuert nach einer **Installation**, `OnRestarted` nach einem
+  **Update**; beide setzen nur `Program.Anlass`, `App` zeigt die Sprechblase,
+  sobald das Symbol im Infobereich steht — angezeigt wird in den Haken selbst
+  nichts, sie liegen vor WinUI. Wer nur den ersten setzt, schweigt nach
+  **jedem** Update; am 14.09.2026 fiel das erst auf, als der Dialog weg war und
+  gar nichts mehr zu sehen blieb.
+- **Ein Update läuft still, und dass nipp sich beendet, ist nipps Aufgabe.**
+  `ApplyUpdatesAndRestart` bringt ein eigenes Fortschrittsfenster **mit
+  OK-Knopf** mit, und dieser Knopf bricht die Installation ab. Deshalb
+  `WaitExitThenApplyUpdates(…, silent: true, restart: true)`: der Vorgang wartet
+  auf das Ende des Prozesses. Herbeigeführt über `UpdateService.RestartRequested`,
+  das `App` in die eigene Abmeldung führt — ein Prozess, der seine DLLs offen
+  hält, lässt jedes Update scheitern. **Der Einstiegspunkt ist
+  `Nipp.App/Program.cs`:** `DISABLE_XAML_GENERATED_MAIN` schaltet die generierte
+  Main ab, `VelopackApp.Build().Run()` muss vor jeder WinUI-Initialisierung
+  laufen, die Startlogik bleibt `XamlGeneratedProgram.XamlGeneratedMain()` —
+  nachgebaut wäre sie eine zweite Wahrheit. **Nichts Wartendes davor**, sonst
+  startet nipp nicht.
+
 ### Konfiguration, Karten und Modelle
 
 - **Ein `[JsonConverter]` an einer Eigenschaft schlägt den Konverter aus den
@@ -633,6 +957,82 @@ niemandem.
   Benachrichtigungscenter liegen**, bis jemand es wegklickt — bei
   Gesprächsinhalten ist das eine Entscheidung, keine Anzeige (ADR-030,
   ADR-027). Der Toast wird deshalb beim Anrufende entfernt.
+
+#### Aus `CLAUDE.md` hierher, 04.12.2026 — Konfiguration
+
+- **Wo nipp seine Daten ablegt, entscheidet genau eine Stelle: `NippPfade`**
+  (ADR-079) — `%LOCALAPPDATA%\bv2\nipp`, **nicht** `…\nipp`. Der Herstellerordner
+  ist kein Schmuck: Velopack packt mit `packId nipp` und installiert nach
+  `%LOCALAPPDATA%\nipp`. Lagen die Daten dort, fand das Setup sein eigenes
+  Verzeichnis vor und fragte, ob es überschreiben solle — **eine Installation war
+  damit auf jedem Rechner unmöglich, auf dem nipp schon einmal gelaufen war**,
+  und eine Deinstallation hätte die Anrufliste mitgenommen. Der Pfad stand vorher
+  an **elf** Stellen von Hand im Code. **Die Einstellungen ziehen nicht mit** und
+  bleiben unter `%APPDATA%\nipp`: dorthin installiert Velopack nicht, dort gab es
+  nie einen Konflikt. `DatenUebernahme` holt Altbestand einmalig herüber — sie
+  **wirft nie** (sie läuft in `Program.Main`, vor dem Protokoll und vor WinUI),
+  verschiebt statt zu kopieren und lässt stehen, was am Ziel schon liegt.
+- **Was der Benutzer selbst eingestellt hat, überschreibt kein Profil**
+  (ADR-054). `NippSettings.UserOverrides` führt die Pfade; eingetragen wird an
+  **einer** Stelle, in `SettingsService.Write`. Das Profil speichert über
+  `SaveFromProfile` und vermerkt nichts — sonst gälte sein eigener Wert sofort
+  als Benutzerentscheidung. Eine **Sperre** gewinnt immer und löscht die
+  Markierung. Welche Pfade es gibt, steht in `ProvisioningCatalog` und **nur
+  dort**; `nippprov` liest dieselbe Liste.
+- **Wer ein Provisionierungsprofil einspielt, sichert die Geheimnisdatei mit**
+  (A1-9). Ein Profil mit `<accounts>` **ersetzt die Kontenliste und nimmt die
+  gespeicherten Passwörter mit**; `settings.json` zurückzuspielen holt sie nicht
+  zurück, und nipp meldet danach «Zugangsdaten abgelehnt». **Das hat zweimal eine
+  Anmeldung gekostet — am 17. und am 21.09.2026**, das zweite Mal, obwohl diese
+  Warnung schon in `CLAUDE.md` stand und von demselben geschrieben war, der sie
+  dann übersah. Deshalb steht die Vorsicht seit dem 21.09.2026 nicht mehr nur
+  dort: `Sichern-Und-Zuruecksetzen.ps1` im Aufbau sichert die Datei mit und spielt
+  sie zuerst zurück, und **nipp sagt es selbst** — fehlt das Passwort, nennt die
+  Anmeldemeldung genau das.
+- **Eine Anbietervorlage ist genau eine Datei, und der Leser lehnt ab**
+  (ADR-040). **Was in einer fremden Datei steht, hat niemand geprüft:** ein Wert,
+  der wie ein Geheimnis aussieht, ist ein Ablehnungsgrund, und `Enabled` wird
+  beim Lesen auf `false` normalisiert. Wer das umgeht, gibt Zugangsschlüssel
+  weiter oder lässt nipp beim ersten Anruf eine Adresse fragen, die niemand
+  gesehen hat.
+- **Zwei Zeitgrenzen auf dieselbe Dauer heben sich auf** (A1-8). Eine Suche in
+  einer fremden Quelle läuft durch **zwei** Stellen, die beide aus
+  `Traits.Timeout` eine eigene `CancellationTokenSource` machen:
+  `ContactSearchService.AskAsync` und, eine Ebene tiefer,
+  `IntegrationHttpClient`. Löst die äussere zuerst aus — sie ist die ältere —,
+  sieht es unten aus wie **«von aussen abgebrochen»**, obwohl niemand abgebrochen
+  hat; und dieser Fall schweigt bewusst: keine Meldung, keine Protokollzeile,
+  kein Fehlschlag für den Schutzschalter. **Aufgelöst am 21.09.2026 an der
+  unteren Stelle:** der HTTP-Zugang prüft beim Abbruch zuerst, ob **seine eigene**
+  Zeitgrenze ausgelöst hat — die genauere Aussage gewinnt. **Die obere
+  Zeitgrenze grosszügiger zu machen war der naheliegende und falsche Griff:** für
+  einen Provider ohne eigene Zeitgrenze ist sie die einzige, ein Aufschlag
+  verlängert nur die Wartezeit; ein bestehender Test hat das sofort gefangen.
+  Beide Stellen tragen denselben Kommentar.
+- **Wo ein Dienst gleich zwei Quellen für dieselbe Entscheidung hat** — die
+  Kennung einer Nebenstelle (`TeamContactSource.IdOf`) hängt am **Inhalt**, nie
+  am Platz; `IdsOf` ist die einzige Stelle, die den Zähler bildet (ADR-042, siehe
+  «Eine Kennung, die einen Index enthält, ist keine»). `TeamOrder.ApplyLayout`
+  schreibt Gruppe und Reihenfolge zusammen und endet mit `TeamGroups.Normalize` —
+  die Invariante aus ADR-041 ist damit eine Eigenschaft des Ergebnisses und kein
+  Vertrag, an den sich Aufrufer erinnern müssen.
+- **Die Namen der beiden bv2-eigenen Systeme stehen nicht mehr im Repo**
+  (`PublicRepositoryTests`, ADR-059). Wer eine Erfahrung aufschreibt, nennt die
+  **Art** des Systems («das CRM», «das Gesprächsjournal») und die
+  Beispielkennung (`crm`, `journal`) — der Erfahrungswert gehört erhalten, der
+  Systemname nicht. **Seit dem 13.09.2026 stimmt der Satz auch:** der Wächter sah
+  die dreizehn Pläne im Wurzelverzeichnis nie, und beim Umzug nach `docs/plans/`
+  meldete er 67 Stellen. Dasselbe gilt für den Hostnamen der Anlage.
+- **Outlook-Kontakte: es bleibt bei COM** (ADR-018, §22.4). Die
+  Entwicklungsmaschine hat das **neue** Outlook (`olk.exe`,
+  `Microsoft.OutlookForWindows`); es bietet **kein COM** an — es gibt kein
+  `Outlook.Application` und keinen ROT-Eintrag. Der Weg aus §8.4 ist dort nicht
+  kaputt, sondern nicht vorhanden. Microsoft Graph wurde erwogen und
+  **zurückgestellt**, weil die Entra-App-Registrierung einen Administrator bindet
+  und Wochen dauert; Team-Nebenstellen und die Suche im CRM decken den Alltag ab.
+  ADR-009 bleibt in seiner Wahl gültig; **seine Begründung** («lohnt sich nicht,
+  solange nipp intern läuft») ist durch ADR-018 ersetzt, weil sie eine Annahme
+  enthielt, die nicht mehr trägt.
 
 ### Bauen, Tests und Werkzeug
 
@@ -764,6 +1164,143 @@ niemandem.
   `TestIsolationTests` erzwingt es.
 - **Unpackaged immer mit `-t:Rebuild`** bauen — ein inkrementeller Build
   stirbt mit REGDB_E_CLASSNOTREG (docs/packaging.md).
+
+#### Aus `CLAUDE.md` hierher, 04.12.2026 — Bauen und Werkzeug
+
+- **Der Build, der Compiler und Tests prüft, erzeugt keine startbare App.**
+  `.\build.ps1 build Nipp.sln -c Debug` — wer nipp danach startet, sieht es
+  **sofort sterben**, mit `REGDB_E_CLASSNOTREG` im Ereignisprotokoll und **ohne
+  eine einzige Zeile im eigenen Protokoll**: der Fehler fällt im
+  Modul-Initialisierer des Windows App SDK, vor jedem eigenen Code. Zum Starten
+  gehört `build src\Nipp.App -c Debug -p:WindowsPackageType=None -t:Rebuild` —
+  **beides**: ohne `-t:Rebuild` warnt `build.ps1`, und die App stirbt trotzdem.
+  Am 16.09.2026 hat genau diese Zeile eine halbe Stunde gekostet — gesucht wurde
+  der Fehler im frisch umgebauten XAML, und er lag im Build-Befehl, der in
+  `CLAUDE.md` stand.
+- **Ein Kommentar, der eine Ursache behauptet, nennt die Messung** (W2.7,
+  Befund A8) — die Fälle, in der Reihenfolge, in der sie auffielen:
+  - *Zum dritten Mal am 13.09.2026, und damals stand der Satz in einem ADR:*
+    ADR-042 behauptete, WinUI hänge eine gezogene Zeile selbst um. Niemand
+    hatte es geprüft, es stimmte nicht, und das Ziehen zwischen Gruppen hat
+    deshalb nie funktioniert — gemerkt hat es niemand, weil der Fehlerfall
+    schwieg (ADR-065). **Ein ADR ist keine Messung.**
+  - *Zum vierten Mal am 25.09.2026, und diesmal stand die Annahme zusätzlich als
+    grüner Test da* (ADR-075): «Der Fall, den es nie geben darf: das SDK spielt
+    bei `OutgoingRinging` selbst, und ein zweiter Ton darüber wäre lauter, nicht
+    deutlicher.» Niemand hatte es gemessen; tatsächlich hängt das SDK seinen
+    Ruftonstrom an eine **Leersenke**, und beim Rauswählen war es still. **Ein
+    Test, der eine Annahme festhält, macht sie nicht wahr — er schützt sie**,
+    und zwar besser als ein Kommentar.
+  - *Zum fünften Mal am 08.10.2026, diesmal ein Hinweis an den Benutzer:* in den
+    Einstellungen stand seit P5, die Echounterdrückung schalte sich bei 8 kHz
+    ab — «eine Eigenschaft des SDK, keine Fehlfunktion». Die erste Hälfte war
+    gemessen und stimmte; die zweite war eine Annahme, und sie hat die Frage aus
+    ADR-006 Punkt 2 **einen Monat lang beantwortet aussehen lassen**, obwohl dort
+    ausdrücklich stand, was noch zu prüfen sei. Es brauchte eine Zeile Code.
+    **Ein erklärter Mangel wird nicht mehr gesucht** — in einen solchen Satz
+    gehört, was gemessen ist, und sonst nichts.
+  - *Zum sechsten und siebten Mal am 12.10.2026, an einem Abend und gegen die
+    eigene Messung.* Erst hiess es «der Velopack-Stub reicht das Argument nicht
+    durch» — tatsächlich wartete die Probe nach dem Start nur vier Sekunden, und
+    der Weg über den Stub muss erst einen Prozess starten. Dann «Bria in HKLM
+    fängt `tel:` ab» — tatsächlich scheitert auch `sips:`, das **nur nipp**
+    beansprucht. **Beide standen schon als Befund im Repo**, beide waren in
+    dreissig Sekunden zu widerlegen. Die Lehre ist nicht «vorsichtiger
+    formulieren», sondern: **eine Messung, die nichts findet, ist erst dann ein
+    Befund, wenn eine zweite Messung zeigt, dass sie etwas hätte finden
+    können.** Eine Wartezeit, die beim schnellsten Weg reicht, reicht beim
+    langsamsten nicht — **nicht der Messwert, sondern das Ausbleiben ist die
+    gefährliche Beobachtung.**
+  - Und der Ursprung: der Kommentar am `GroupStyle.Panel` (siehe «WinUI») und
+    «die Gegenstelle schickt Early Media ohne Audio» (siehe «Audio»).
+- **Eine gemessene Zahl kann richtig sein und trotzdem die falsche Frage
+  beantworten** (16.09.2026, `docs/plans/AUDIOQUALITAET-PLAN.md`). Der
+  Rauschfilter stand in der Filterstatistik bei «77 bis 87 Prozent» — das ist
+  der Anteil **an der Filterkette**, und daraus wurde erst «der Filter ist zu
+  teuer». Sein **Mittel** lag bei 0,7 bis 0,9 ms von 10 ms, sein Maximum in vier
+  von sechs Gesprächen unter 6,2 ms; nur zweimal schoss es auf 77 ms. Das ist
+  kein Rechenaufwand, sondern ein Stillstand — und die Konsequenz aus der ersten
+  Lesart (den Filter im Standard abschalten) hätte jeden ausgelieferten
+  Arbeitsplatz verschlechtert. Die zugehörige Zeile für die x64-Maschine:
+  `MSNoiseSuppressor`, `max` in `FILTER USAGE STATISTICS` — bleibt er unter 6 ms,
+  war es die Emulation und T38 ist beantwortet.
+- **Die Versionsnummer wird beim Release gezogen** (08.10.2026). `VersionPrefix`
+  in `Directory.Build.props` und `Release-Nipp.ps1 -Version` tragen dieselbe
+  Zahl; am 08.10.2026 stand dort 0.9.2, während draussen v0.9.13 lief, und ein
+  lokaler Build meldete im Protokoll eine Version, die dreizehn Releases alt
+  aussah. **Der Kommentar in der Datei warnte wörtlich davor** und hat es nicht
+  verhindert, weil er nicht sagte, *wann* zu ziehen ist; seit dem 09.10.2026
+  steht es dort. Auch als Beispiel für `-Version` stand hier bis zum 08.10.2026
+  `0.9.0`, zu dem Zeitpunkt dreizehn Releases alt.
+- **`-SkipBuild` überspringt nur den Publish, nicht das Paketieren**
+  (24.09.2026). `vpk pack` läuft danach trotzdem und bricht ab, sobald im
+  Ausgabeverzeichnis schon ein Release dieser Version liegt: *«There is a
+  release in channel win-stable which is equal or greater to the current
+  version»*. Ein fertig gebautes Paket nur **hochladen**: direkt `vpk upload
+  github` mit denselben Argumenten wie das Skript und **mit dem x64-Host**. Der
+  andere Weg wäre, die 0.9.x-Dateien im Ausgabeverzeichnis vorher wegzuräumen.
+  **Der hochgeladene Feed ist absichtlich klein:** `releases.<kanal>.json` am
+  Release trägt nur die Assets **dieses** Releases (rund 500 Bytes), während die
+  Fassung in `dist\releases` die ganze Historie führt — seit 0.9.6 so, kein
+  halber Upload. **Ein Fix am Update-Pfad liefert sich nie selbst aus:** den
+  Vorgang führt die **laufende** Fassung aus; wer das nicht bedenkt, baut drei
+  Fassungen und hält den Fix für kaputt.
+- **Das SDK-ZIP liegt im eigenen Abhängigkeits-Repo** (ADR-069, 17.09.2026). Ab
+  dem 07.09.2026 lag bei `download.linphone.org` unter derselben Adresse und
+  derselben Versionsnummer **eine andere Datei** — 198 342 Bytes mehr, ein
+  stilles Neuablegen desselben Release. Damit brach jeder CI-Lauf im öffentlichen
+  Repo an der Prüfsumme ab, **siebzehn Läufe lang vom ersten Commit an**, und
+  zwar bevor `PublicRepositoryTests` lief: die letzte Kontrolle vor der
+  Öffentlichkeit hat seit dem Repo-Wechsel nur noch lokal gegriffen. **Die
+  Prüfsumme nachzuziehen wäre die falsche Antwort gewesen** — sie ist die
+  Kontrolle dagegen, dass ein unbesehen verändertes SDK in den Build kommt
+  (dieselbe Überlegung wie ADR-040).
+- **Die Maus-, Beenden- und Einspiel-Regeln der Oberflächenprüfung** (aus der
+  Befehlsliste). **Setzen ist nicht Tippen:** `Set-NippText` schreibt über
+  `ValuePattern`, und das klemmt einen Wert ausserhalb des Bereichs auf das
+  Maximum **und übernimmt ihn** — beim Tippen bleibt er stehen und wird gar nicht
+  gespeichert; am 14.09.2026 hat es so den SIP-Port des Benutzers verstellt.
+  **Nach einer Eingabe eine Sekunde warten**, bevor die Datei gelesen wird: vom 17.
+  bis zum 21.09.2026 kam ein Wert bei neun Feldern gar nicht an (A1-7, behoben),
+  seither kommt er, aber nicht sofort. **nipp schreibt `settings.json` beim
+  Beenden vollständig zurück:** am 17.09.2026 waren vierzig von Hand
+  eingetragene Nebenstellen nach dem Neustart wieder zehn. **`Beende-Nipp.ps1`**
+  kennt zwei Fallen: das Symbol kann im **Überlauf** liegen (Windows 11 blendet
+  das Symbol einer App aus, die es noch nicht kennt, und ein neuer Pfad ist für
+  Windows eine neue App — am 08.10.2026 beim Wechsel aufs Build-Verzeichnis, am
+  09.10. beim Wechsel auf die Installation), und `SetCursorPos` mit
+  `mouse_event` genügt für den Rechtsklick nicht — es braucht `SendInput`.
+  Der Name des Symbols hiess bis zum 21.09.2026 «nipp nipp — angemeldet»
+  (A1-2); wer ein Werkzeug an diesen Namen hängt, sucht über den Zustand.
+- **Ein Befehl, der auf stdin wartet, hängt das Bash-Werkzeug — und das Stoppen
+  tötet das Kind nicht** (04.12.2026). Ein `python -` hing, die Shell wurde
+  gestoppt, und der Kindprozess lief **28 Minuten mit Last** weiter. Nach einem
+  gestoppten Befehl mit `Get-Process` nachsehen.
+- **`git commit -F -` mit einem Here-String funktioniert in PowerShell nicht**
+  (04.12.2026): git hält die weitergereichte Nachricht für einen Pfad. Die
+  Nachricht in eine Datei schreiben und `-F <datei>`.
+- **Der Alltag-Arbeitsplatz hat Debug eingestellt** (04.12.2026, nebenbei
+  gefunden): `Logging: Debug`, 15–23 MB je Tag — nicht Information, wie
+  `CLAUDE.md` es bis dahin beschrieb. Ob `Information` für die `Hoerbar`-Zeile
+  reicht, ist ungemessen (ADR-086).
+- **Die Aufbauten für den Gerätetag liegen neben dem Repo**, nicht darin
+  (`C:\dev_claude\nipp-testaufbauten\`): die Rüstzeit ist der eigentliche
+  Aufwand des Gerätetags, und für Provisionierungsserver und REST-Attrappe ist
+  sie schon bezahlt. **Windows steht hier auf 150 %:** XAML rechnet logisch,
+  `AppWindow` physisch; 830 physische Pixel sind logisch 553.
+- **Der x64-Rechner ist der frische Rechner** (26.11.2026): auf ihm sind L7,
+  T21/T22 und T344 gemessen worden — **ein frischer Rechner sieht, was ein
+  eingerichteter verdeckt.** Fällig vor der ersten Kundenabgabe: T38, AP7.8, das
+  M1-Gate in seiner Beweiskraft, AP9.5 — es fehlt nur das SIP-Konto.
+- **Der öffentliche Zweig hat eine eigene Historie** (14.09.2026, erster Commit
+  `c4da665`): in 60 der alten Commits standen zwei firmeneigene Systemnamen und
+  der Hostname der Anlage; deshalb gibt es keine Verbindung zu `review-umsetzung`
+  und `main-archiv-06-09`. Das alte, private Repo `bv2-GmbH/nipp` ist
+  archiviert (erste 181 Commits, Brücke 0.9.5); auf der ARM64-Maschine ist es als
+  Remote `archiv` eingetragen, ein frischer Klon hat es nicht — seit 0.9.18 hängt
+  kein Arbeitsplatz mehr daran (ADR-083). `PublicRepositoryTests` hat am
+  14.09.2026 den Plan erwischt, der genau das erklärt; und in der CI greift er
+  erst seit dem 17.09.2026.
 
 ### Packaged und unpackaged
 
