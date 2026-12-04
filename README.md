@@ -790,7 +790,7 @@ ein ViewModel und keine Dienstleistung:
 |---|---|
 | `build.ps1` | Baut mit dem richtigen dotnet-Host, warnt vor der `-t:Rebuild`-Falle |
 | `build\Pack-Nipp.ps1` | MSIX bauen, **native Kette im Paket prüfen**, signieren |
-| `tools\Build-Icons.py` | Erzeugt alle Symbole und Kacheln aus **einer** Quelldatei: `python tools\Build-Icons.py Icons\nipp-v2-logo.png` |
+| `tools\Build-Icons.py` | Erzeugt alle Symbole und Kacheln aus **einer** Quelldatei: `python tools\Build-Icons.py Icons\nipp-icon.png Icons\nipp-logo.png` — das Symbol (Vogel) und das Logo mit Schriftzug für den Info-Bereich der Einstellungen |
 | `tools\Build-Sounds.py` | Erzeugt Klingelton und Rufton (`Assets\Sounds\*.wav`) |
 | `tools\Watch-NippLog.ps1` | Log mitlesen |
 | `tools\Test-Blf.ps1` | Wertet aus, was die Anlage auf die Präsenz-Abonnements antwortet |

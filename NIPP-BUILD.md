@@ -711,7 +711,7 @@ Die übrigen Felder aus §8.3 werden weiterhin **gespeichert** — sie kosten ni
 
 Umschaltbar zwischen hellem und dunklem Erscheinungsbild. **Standard ist „wie Windows"** — die Einstellung des Betriebssystems wird übernommen und Änderungen daran werden im laufenden Betrieb nachgezogen.
 
-Die Symbole liegen unter `Icons/` als `nipp-light.png` und `nipp-dark.png` vor und sind einzubauen.
+Die Symbole liegen unter `Icons/` als `nipp-light.png` und `nipp-dark.png` vor und sind einzubauen. *(Überholt durch ADR-085: Quellen sind `Icons/nipp-icon.png` und `Icons/nipp-logo.png`.)*
 
 ### 20.5 Immer im Vordergrund
 

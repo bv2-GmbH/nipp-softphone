@@ -8,6 +8,34 @@ Format: neueste zuoberst. Status ist `angenommen`, `offen`, `abgelöst durch ADR
 
 ---
 
+## ADR-085 — Neues Logo: der Vogel als Symbol, das Logo mit Schriftzug in den Einstellungen
+
+**Datum:** 04.12.2026 · **Status:** angenommen · **Entscheid:** Dominic, 04.12.2026 · **Bezug:** §16.2, §20.4
+
+**Kontext.** §20.4 nennt `Icons/nipp-light.png` und `Icons/nipp-dark.png` als
+Symbolquellen; seit dem 11.09.2026 kam alles aus `Icons/nipp-v2-logo.png`
+(die Tasse). Am 04.12.2026 kam ein neues Logo: ein blauer Vogel mit Hörer und
+Tasse, einmal als Symbol ohne Schrift und einmal mit Schriftzug «nipp».
+
+**Entscheidung.** `Icons/nipp-icon.png` (Vogel, durchsichtig) ist die Quelle
+für **jedes** Symbol — EXE, Taskleiste, Infobereich (`Tray.ico`), Titelleiste
+(`nipp.png`), Paketkacheln und Startbild des Setups. `Icons/nipp-logo.png` (mit
+Schriftzug) erscheint **nur** im Info-Bereich der Einstellungen, als
+`Assets/nipp-logo.png`, 160 logische Pixel hoch, auf seinem cremefarbenen
+Grund mit runden Ecken — durchsichtig stünde der nur umrandete Vogel im
+dunklen Thema mit dunklem Bauch da. Die alten Quellen (`nipp-v2-logo.png`,
+`nipp-light.png`, `nipp-dark.png`) sind aus dem Repo entfernt. Erzeugt wird
+alles mit `python tools\Build-Icons.py Icons\nipp-icon.png Icons\nipp-logo.png`;
+das Skript schreibt seither `Tray.ico` und `nipp.png`, die der Code tatsächlich
+liest, statt der seit W1.4 verwaisten `TrayLight`/`TrayDark`-Dateien.
+
+**Konsequenz.** Windows hält alte Symbole im Cache: nach dem Update kann das
+alte Symbol in Taskleiste und Verknüpfung stehen bleiben, bis
+`tools\Reset-IconCache.ps1` läuft oder der Explorer neu startet.
+`Icons/nipp-fotorealistisch.png` liegt als Quelle bei und wird nirgends
+verwendet. **Ungeprüft:** wie das Symbol in 16 px im Infobereich einer
+**hellen** Taskleiste liest — der cremefarbene Bauch verschwindet dort, die
+blaue Kontur trägt (am Bild in 32 px angesehen, nicht am Gerät).
 ## ADR-084 — Ein anklopfender Anruf beeinträchtigt das laufende Gespräch nicht
 
 **Datum:** 30.11.2026 · **Status:** angenommen · **Entscheid:** Dominic, 30.11.2026 («ich möchte immer am ersten Call bleiben, der zweite soll meinen ersten Call nicht beeinträchtigen») · **Weicht ab von:** §8.6 in der Lesart «Klingeln schlägt Gespräch» (ADR-028, `HeadsetPolicy`) · **Bezug:** ADR-081, T346, T347, T349

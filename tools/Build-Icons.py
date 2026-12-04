@@ -1,6 +1,11 @@
 """Erzeugt alle Symbole von nipp aus einer einzigen Quelldatei.
 
-Aufruf:  python tools/Build-Icons.py nipp-v2-logo.png
+Aufruf:  python tools/Build-Icons.py Icons/nipp-icon.png Icons/nipp-logo.png
+
+Die erste Datei ist das Symbol (der Vogel, ohne Schrift, durchsichtiger
+Hintergrund) und liefert alle Symbole und Kacheln. Die zweite ist das grosse
+Logo mit Schriftzug und erscheint nur im Info-Bereich der Einstellungen; sie
+darf fehlen, dann bleibt das bisherige Bild dort stehen.
 
 Warum ein Skript und nicht sechzehn Dateien von Hand: nipp braucht sein Symbol
 in vier verschiedenen Rollen (EXE, Infobereich, Titelleiste, Paketmanifest) und
@@ -13,11 +18,10 @@ transparentem Hintergrund sein.
 
 import os
 import sys
-from PIL import Image
+from PIL import Image, ImageChops, ImageDraw
 
 WURZEL = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ASSETS = os.path.join(WURZEL, "src", "Nipp.App", "Assets")
-ICONS = os.path.join(WURZEL, "Icons")
 
 
 def beschnitten(bild):
@@ -64,6 +68,45 @@ def rechteck(bild, breite, hoehe):
     return flaeche
 
 
+def pfad_aus(argument):
+    return argument if os.path.isabs(argument) else os.path.join(WURZEL, argument)
+
+
+def karte(bild, hoehe=480):
+    """Das Logo mit Schriftzug als Karte mit runden Ecken.
+
+    Die Quelle hat einen cremefarbenen, nicht durchsichtigen Grund, und der
+    bleibt: der Vogel ist dort nur umrandet, sein Inneres ist der Grund. Mit
+    durchsichtigem Grund stuende er im dunklen Thema mit dunklem Bauch da.
+    Beschnitten wird auf das Motiv mit acht Prozent Luft; die Ecken werden in
+    die Datei gerechnet, damit die Oberflaeche nichts abschneiden muss.
+    480 Pixel hoch, weil die Seite das Bild 160 logische Pixel hoch zeigt —
+    das reicht bis 300 Prozent Skalierung.
+    """
+    bild = bild.convert("RGB")
+    grund = bild.getpixel((0, 0))
+    abweichung = ImageChops.difference(bild, Image.new("RGB", bild.size, grund))
+    motiv = abweichung.convert("L").point(lambda v: 255 if v > 40 else 0).getbbox()
+    if motiv:
+        links, oben, rechts, unten = motiv
+        luft = round(max(rechts - links, unten - oben) * 0.08)
+        bild = bild.crop((
+            max(0, links - luft), max(0, oben - luft),
+            min(bild.width, rechts + luft), min(bild.height, unten + luft),
+        ))
+
+    breite = round(bild.width * hoehe / bild.height)
+    bild = bild.resize((breite, hoehe), Image.LANCZOS).convert("RGBA")
+
+    # Vierfach gerechnete Maske, dann verkleinert: sonst sind die Ecken
+    # treppig.
+    gross = Image.new("L", (breite * 4, hoehe * 4), 0)
+    ImageDraw.Draw(gross).rounded_rectangle(
+        (0, 0, breite * 4 - 1, hoehe * 4 - 1), radius=round(hoehe * 0.06) * 4, fill=255)
+    bild.putalpha(gross.resize((breite, hoehe), Image.LANCZOS))
+    return bild
+
+
 def schreibe_png(bild, pfad):
     bild.save(pfad, "PNG", optimize=True)
     print(f"  {os.path.relpath(pfad, WURZEL)}  {bild.size[0]}x{bild.size[1]}")
@@ -107,10 +150,7 @@ def main():
         print(__doc__)
         return 1
 
-    quelle = sys.argv[1]
-
-    if not os.path.isabs(quelle):
-        quelle = os.path.join(WURZEL, quelle)
+    quelle = pfad_aus(sys.argv[1])
 
     if not os.path.exists(quelle):
         print(f"Quelle nicht gefunden: {quelle}")
@@ -127,20 +167,16 @@ def main():
     schreibe_ico(logo, os.path.join(ASSETS, "AppIcon.ico"), [16, 24, 32, 48, 64, 128, 256])
 
     print()
-    print("Infobereich — zwei Dateien, gleicher Inhalt:")
-    print("  Der Code waehlt nach Erscheinungsbild (TrayIconHost). Das frueher")
-    print("  einfarbige Symbol brauchte eine helle und eine dunkle Fassung; ein")
-    print("  farbiges Logo traegt sich auf beiden Untergruenden selbst. Die")
-    print("  zwei Dateien bleiben, damit der Code unveraendert bleibt — und")
-    print("  damit ein spaeteres Logo wieder zwei Fassungen haben darf.")
-    for name in ("TrayLight.ico", "TrayDark.ico"):
-        schreibe_ico(logo, os.path.join(ASSETS, name), [16, 20, 24, 32, 48])
+    # Eine Datei, nicht zwei (W1.4, Befund D1): TrayIconHost laedt Tray.ico.
+    # Hier entstanden bis zum 04.12.2026 noch TrayLight.ico und TrayDark.ico,
+    # die seit W1.4 niemand mehr las — und Tray.ico, die gelesen wird, schrieb
+    # das Skript gar nicht.
+    print("Infobereich (TrayIconHost):")
+    schreibe_ico(logo, os.path.join(ASSETS, "Tray.ico"), [16, 20, 24, 32, 48])
 
     print()
-    print("Titelleiste (nach Erscheinungsbild, ueber ms-appx geladen):")
-    for ziel in (ASSETS, ICONS):
-        for name in ("nipp-dark.png", "nipp-light.png"):
-            schreibe_png(quadrat(logo, 256), os.path.join(ziel, name))
+    print("Titelleiste (MainWindow.ApplyTitleBarIcon, ueber ms-appx geladen):")
+    schreibe_png(quadrat(logo, 256), os.path.join(ASSETS, "nipp.png"))
 
     print()
     print("Paketmanifest (Startmenue, Store, Sperrbildschirm):")
@@ -189,6 +225,11 @@ def main():
     }
     for name, (breite, hoehe) in rechtecke.items():
         schreibe_png(rechteck(logo, breite, hoehe), os.path.join(ASSETS, name))
+
+    if len(sys.argv) > 2:
+        print()
+        print("Info-Bereich der Einstellungen (SettingsPage.ApplyAboutLogo):")
+        schreibe_png(karte(Image.open(pfad_aus(sys.argv[2]))), os.path.join(ASSETS, "nipp-logo.png"))
 
     print()
     print("Fertig. Danach unpackaged neu bauen (-t:Rebuild) — das EXE-Symbol")

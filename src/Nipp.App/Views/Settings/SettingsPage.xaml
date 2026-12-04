@@ -1646,10 +1646,10 @@
                     sie nicht nennen.
 
                     Das Bild wird im Code-behind gesetzt und nicht hier: ein
-                    BitmapImage loest kein file:-URI auf, das Symbol folgt dem
-                    Erscheinungsbild (hell/dunkel), und ein Fehlschlag meldet
+                    BitmapImage loest kein file:-URI auf, und ein Fehlschlag meldet
                     sich nur ueber ImageFailed. Genau dieselbe Stelle wie in
-                    MainWindow.
+                    MainWindow. Gezeigt wird hier das grosse Logo mit
+                    Schriftzug (nipp-logo.png, 04.12.2026), nicht das Symbol.
                 -->
                 <StackPanel
                     Margin="0,16,0,12"
@@ -1657,8 +1657,7 @@
                     Spacing="{StaticResource NippGapSmall}">
                     <Image
                         x:Name="AboutLogo"
-                        Width="96"
-                        Height="96"
+                        Height="160"
                         Margin="0,0,0,8"
                         HorizontalAlignment="Center" />
                     <TextBlock

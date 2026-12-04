@@ -1079,9 +1079,9 @@ public sealed partial class SettingsPage : Page
     /// </summary>
     private void ApplyAboutLogo()
     {
-        // Ein Bild, nicht zwei (W1.4, Befund D1) — die beiden Dateien waren
-        // byteidentisch. Die Begruendung steht bei ApplyTitleBarIcon.
-        const string name = "nipp.png";
+        // Das grosse Logo mit Schriftzug, nicht das Symbol der Titelleiste
+        // (04.12.2026). Erzeugt von tools\Build-Icons.py aus Icons\nipp-logo.png.
+        const string name = "nipp-logo.png";
 
         if (!File.Exists(Path.Combine(AppContext.BaseDirectory, "Assets", name)))
         {
