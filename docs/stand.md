@@ -42,8 +42,8 @@ aufgesetzt, mit Teams, ohne SIP-Konto) — siehe «Umgebungsvorbehalt» in
 **04.12.2026 — vierzehn Tage Protokoll ausgewertet, acht Befunde, ADR-086.**
 
 Ausgewertet die Protokolle vom 22.11. bis 04.12.2026 (67 Gespräche, rund
-220 MB, Arbeitsplatz von Dominic). Gebaut, nicht ausgeliefert, Prüfzeilen
-T351–T356:
+220 MB, Arbeitsplatz von Dominic). **Als 0.9.21 ausgeliefert** (04.12.2026,
+Workflow, Kanal stable, mit Delta-Paket); Prüfzeilen T351–T356, alle offen:
 
 - **Jedes Speichern der Einstellungen baute die SIP-Kanäle ab** (21 von 21
   am 04.12.) und kostete eine Neuanmeldung samt Neuabo aller Lampen. Der
