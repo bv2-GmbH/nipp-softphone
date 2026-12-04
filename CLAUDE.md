@@ -852,7 +852,7 @@ Bash-Shell — hier stand bis dahin das Gegenteil. **Eine Git-Identität ist dor
 nicht eingerichtet:** ein Commit scheitert mit *Author identity unknown*,
 solange er nicht `git -c user.name=… -c user.email=…` mitbekommt. **Ein `!` im
 Prompt läuft in Bash, nicht in PowerShell** — ein PowerShell-Befehl dort bricht
-beim Einlesen ab und tut nichts. Und `powershell -Command .uild.ps1` aus
+beim Einlesen ab und tut nichts. Und `powershell -Command .build.ps1` aus
 Bash scheitert an der Ausführungsrichtlinie; das PowerShell-Werkzeug kann es.
 
 **Argumente mit `-p:` oder `-t:` brauchen den Stopp-Parser `--%`:**
